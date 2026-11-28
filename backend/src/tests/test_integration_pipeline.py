@@ -183,6 +183,81 @@ class TestPipelineQuery:
         assert isinstance(response, RAGResponse)
 
 
+# ─── Tests unitaires isolés des étapes de query() (issue #28) ────────────────
+
+
+class TestPipelineQuerySteps:
+    """Vérifie chaque étape extraite de RAGPipeline.query() en isolation."""
+
+    def test_run_step_returns_fallback_when_optional(self):
+        pipeline = _make_pipeline()
+        result = pipeline._run_step(
+            "optional_step",
+            lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+            fallback=["default"],
+            required=False,
+        )
+        assert result == ["default"]
+
+    def test_run_step_reraises_when_required(self):
+        import pytest
+
+        pipeline = _make_pipeline()
+        with pytest.raises(RuntimeError, match="fatal"):
+            pipeline._run_step(
+                "critical_step",
+                lambda: (_ for _ in ()).throw(RuntimeError("fatal")),
+                required=True,
+            )
+
+    def test_rewrite_query_falls_back_on_error(self):
+        pipeline = _make_pipeline()
+        pipeline.query_rewriter = MagicMock()
+        pipeline.query_rewriter.rewrite.side_effect = RuntimeError("rewriter down")
+        metadata: dict = {"steps": []}
+
+        queries = pipeline._rewrite_query("Question ?", metadata, {})
+        assert queries == ["Question ?"]
+        assert metadata["steps"] == []
+
+    def test_deduplicate_documents_preserves_order_and_none_ids(self):
+        d1 = Document(content="A", metadata={}, doc_id="id-1")
+        d1_dup = Document(content="A dup", metadata={}, doc_id="id-1")
+        d2 = Document(content="B", metadata={}, doc_id="id-2")
+        d_none = Document(content="No ID", metadata={})
+        d_none.doc_id = None
+
+        unique = RAGPipeline._deduplicate_documents([d1, d2, d1_dup, d_none])
+        assert unique == [d1, d2, d_none]
+
+    def test_retrieve_documents_skips_failed_variant_only(self):
+        doc_ok = Document(content="OK", metadata={}, doc_id="ok-1")
+        pipeline = _make_pipeline(retrieved_docs=[doc_ok])
+        pipeline.embedder.embed_query.side_effect = [RuntimeError("embed fail"), [0.1] * 10]
+        metadata: dict = {"steps": []}
+
+        docs = pipeline._retrieve_documents(["bad variant", "good variant"], 5, metadata, {})
+        assert docs == [doc_ok]
+        # Le retriever ne doit être appelé que pour la variante qui a réussi l'embedding
+        assert pipeline.retriever.retrieve.call_count == 1
+        assert metadata["steps"] == [{"step": "retrieval", "num_docs": 1}]
+
+    def test_apply_citations_appends_sources_when_enabled(self):
+        pipeline = _make_pipeline()
+        docs = [Document(content="Texte", metadata={"source": "rapport.pdf", "page": 3}, score=0.9)]
+        metadata: dict = {"steps": []}
+
+        with_cit = pipeline._apply_citations("Réponse.", docs, True, metadata)
+        assert "**Sources:**" in with_cit
+        assert "rapport.pdf (page 3)" in with_cit
+        assert metadata.get("citations_added") is True
+
+        metadata_off: dict = {"steps": []}
+        without_cit = pipeline._apply_citations("Réponse.", docs, False, metadata_off)
+        assert without_cit == "Réponse."
+        assert "citations_added" not in metadata_off
+
+
 # ─── Tests delete_document ────────────────────────────────────────────────────
 
 
