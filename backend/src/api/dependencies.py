@@ -34,12 +34,13 @@ def verify_api_key(x_api_key: str = Header(default=None)) -> None:
 
 @functools.lru_cache
 def get_pipeline():
-    register_all_components()
+    registry = register_all_components()
+    factory = RAGPipelineFactory(registry=registry)
 
     # Choisir la configuration via la variable d'environnement RAG_CONFIG.
-    # Valeurs acceptées : "free" | "hybrid"
+    # Valeurs acceptées : "free" | "hybrid" | "premium"
     config_name = os.getenv("RAG_CONFIG", "hybrid").strip().lower()
     config_path = f"configs/{config_name}.yaml"
 
-    config = RAGPipelineFactory.load_config(config_path)
-    return RAGPipelineFactory.create_from_config(config)
+    config = factory.load_config(config_path)
+    return factory.create_from_config(config)

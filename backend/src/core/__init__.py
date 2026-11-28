@@ -11,6 +11,7 @@ from .interfaces import (
 )
 from .models import Chunk, Document, Query, RAGResponse
 from .orchestrator import RAGPipeline
+from .registry import ComponentRegistry
 
 __all__ = [
     # Models
@@ -28,6 +29,7 @@ __all__ = [
     "IQueryRewriter",
     "ILLM",
     # Core classes
+    "ComponentRegistry",
     "RAGPipeline",
     "RAGPipelineFactory",
 ]
