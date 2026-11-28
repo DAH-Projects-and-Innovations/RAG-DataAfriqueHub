@@ -175,6 +175,25 @@ class FAISSVectorStore(IVectorStore):
             self.index.ntotal,
         )
 
+    def get_all_documents(self) -> list[Document]:
+        """
+        Retourne tous les documents stockés dans la chunks_map FAISS.
+
+        Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
+        """
+        from src.core.models import Document
+
+        docs = [
+            Document(
+                content=chunk.content,
+                metadata=getattr(chunk, "metadata", {}),
+                doc_id=getattr(chunk, "chunk_id", str(faiss_id)),
+            )
+            for faiss_id, chunk in self.chunks_map.items()
+        ]
+        logger.debug("get_all_documents(): %d documents récupérés depuis FAISS", len(docs))
+        return docs
+
     def delete_collection(self, collection_name: str) -> None:
         if os.path.exists(self.index_path):
             os.remove(self.index_path)

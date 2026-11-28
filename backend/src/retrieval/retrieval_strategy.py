@@ -162,9 +162,21 @@ class RetrievalStrategy(IRetriever):
 
         # On mappe les arguments "flat" venant du YAML vers la structure RetrievalConfig
         if "search_type" in kwargs:
-            # Exemple: mapper 'similarity' vers le mode DENSE
-            if kwargs["search_type"] == "similarity":
-                self.config.mode = RetrievalMode.DENSE
+            # Mapper search_type (valeur YAML) vers le mode RetrievalMode
+            _search_type_map = {
+                "similarity": RetrievalMode.DENSE,
+                "dense": RetrievalMode.DENSE,
+                "bm25": RetrievalMode.BM25,
+                "hybrid": RetrievalMode.HYBRID,
+            }
+            mode = _search_type_map.get(kwargs["search_type"])
+            if mode is not None:
+                self.config.mode = mode
+            else:
+                raise ValueError(
+                    f"search_type '{kwargs['search_type']}' inconnu. "
+                    f"Valeurs acceptées : {list(_search_type_map)}"
+                )
 
         if "score_threshold" in kwargs:
             self.config.dense_similarity_threshold = kwargs["score_threshold"]

@@ -25,11 +25,15 @@ chunker:
     max_chunk_size: 1200
     min_chunk_size: 100
 
-# Composant de récupération
+# Composant de récupération — mode hybride (dense + BM25)
+# Fix issue #22: search_type doit être "hybrid" pour activer le HybridRetriever.
+# La factory injecte automatiquement les documents du vector store dans le corpus BM25.
+# Prérequis : utiliser un vector store LOCAL (chroma ou faiss) — Pinecone ne supporte
+# pas le fetch complet du corpus nécessaire à BM25.
 retriever:
   name: "vector_retriever"
   params:
-    search_type: "similarity"
+    search_type: "hybrid"
     score_threshold: 0.3
     top_k: 20
 
