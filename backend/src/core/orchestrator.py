@@ -1,5 +1,6 @@
 import logging
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from .interfaces import (
     ILLM,
@@ -14,6 +15,7 @@ from .interfaces import (
 from .models import Document, Query, RAGResponse
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
 
 
 class RAGPipeline:
@@ -109,105 +111,211 @@ class RAGPipeline:
 
         return len(chunks)
 
+    def _run_step(
+        self,
+        step_name: str,
+        fn: Callable[[], T],
+        *,
+        fallback: T | None = None,
+        required: bool = False,
+    ) -> T:
+        """
+        Exécute une étape du pipeline selon une politique d'erreur explicite.
+
+        Args:
+            step_name: Nom lisible de l'étape (utilisé dans les logs)
+            fn: Callable sans argument exécutant l'étape
+            fallback: Valeur retournée en cas d'échec lorsque required=False
+            required: Si True, l'exception est relancée après logging
+
+        Returns:
+            Résultat de `fn()` ou `fallback` si l'étape non-critique échoue.
+        """
+        try:
+            return fn()
+        except Exception as exc:
+            logger.error("Erreur lors de l'étape '%s': %s", step_name, exc)
+            if required:
+                raise
+            return fallback  # type: ignore[return-value]
+
+    def _rewrite_query(
+        self,
+        query_text: str,
+        metadata: dict[str, Any],
+        rewriter_params: dict[str, Any],
+    ) -> list[str]:
+        """Étape 1 : réécriture optionnelle de la requête en variantes."""
+        if not self.query_rewriter:
+            return [query_text]
+
+        def _execute() -> list[str]:
+            queries = self.query_rewriter.rewrite(query_text, **rewriter_params)
+            logger.info("Requête réécrite en %d variantes", len(queries))
+            metadata["steps"].append({"step": "query_rewriting", "num_queries": len(queries)})
+            return queries
+
+        return self._run_step(
+            "query_rewriting",
+            _execute,
+            fallback=[query_text],
+            required=False,
+        )
+
+    def _retrieve_for_query(
+        self,
+        query_text: str,
+        top_k: int,
+        retriever_params: dict[str, Any],
+    ) -> list[Document]:
+        """Encode une requête et récupère les documents correspondants."""
+        query_obj = Query(text=query_text)
+        query_obj.embedding = self.embedder.embed_query(query_text)
+        # Embedding et retrieval restent atomiques afin qu'un échec d'embedding
+        # n'appelle pas le retriever avec un Query non embeddé (fix #13).
+        return self.retriever.retrieve(query_obj, top_k=top_k, **retriever_params)
+
+    @staticmethod
+    def _deduplicate_documents(documents: list[Document]) -> list[Document]:
+        """
+        Dédoublonne les documents par doc_id stable en préservant l'ordre (fix #9).
+
+        Les documents sans doc_id (cas de fallback) sont conservés tels quels.
+        """
+        seen_ids: set[str] = set()
+        unique_docs: list[Document] = []
+        for doc in documents:
+            if doc.doc_id is None:
+                unique_docs.append(doc)
+            elif doc.doc_id not in seen_ids:
+                seen_ids.add(doc.doc_id)
+                unique_docs.append(doc)
+        return unique_docs
+
+    def _retrieve_documents(
+        self,
+        queries: list[str],
+        top_k: int,
+        metadata: dict[str, Any],
+        retriever_params: dict[str, Any],
+    ) -> list[Document]:
+        """Étapes 2 & 3 : embedding, retrieval sur chaque variante et dédoublonnage."""
+        all_documents: list[Document] = []
+        for variant in queries:
+            docs = self._run_step(
+                f"retrieval[{variant}]",
+                lambda q=variant: self._retrieve_for_query(q, top_k, retriever_params),
+                fallback=[],
+                required=False,
+            )
+            all_documents.extend(docs)
+
+        unique_docs = self._deduplicate_documents(all_documents)
+        logger.info("%d documents uniques récupérés", len(unique_docs))
+        metadata["steps"].append({"step": "retrieval", "num_docs": len(unique_docs)})
+        return unique_docs
+
+    def _rerank_documents(
+        self,
+        query_text: str,
+        documents: list[Document],
+        rerank_k: int,
+        metadata: dict[str, Any],
+        reranker_params: dict[str, Any],
+    ) -> list[Document]:
+        """Étape 4 : reranking optionnel des documents récupérés."""
+        if not self.reranker or not documents:
+            return documents
+
+        def _execute() -> list[Document]:
+            query_obj = Query(text=query_text)
+            reranked = self.reranker.rerank(
+                query_obj,
+                documents,
+                top_k=rerank_k,
+                **reranker_params,
+            )
+            logger.info("Documents rerankés, top %d conservés", len(reranked))
+            metadata["steps"].append({"step": "reranking", "num_docs": len(reranked)})
+            return reranked
+
+        return self._run_step(
+            "reranking",
+            _execute,
+            fallback=documents,
+            required=False,
+        )
+
+    def _generate_answer(
+        self,
+        query_text: str,
+        documents: list[Document],
+        metadata: dict[str, Any],
+        llm_params: dict[str, Any],
+    ) -> str:
+        """Étape 5 : génération de la réponse à partir du contexte récupéré."""
+        try:
+            answer = self.llm.generate_with_context(query_text, documents, **llm_params)
+            logger.info("Réponse générée avec succès")
+            metadata["steps"].append({"step": "generation", "answer_length": len(answer)})
+            return answer
+        except Exception as exc:
+            logger.error("Erreur lors de l'étape 'generation': %s", exc)
+            return f"Erreur lors de la génération de la réponse: {exc}"
+
+    def _apply_citations(
+        self,
+        answer: str,
+        documents: list[Document],
+        include_citations: bool,
+        metadata: dict[str, Any],
+    ) -> str:
+        """Étape 6 : ajout optionnel des citations numérotées en fin de réponse."""
+        if include_citations and documents:
+            metadata["citations_added"] = True
+            return self._format_with_citations(answer, documents)
+        return answer
+
     def query(
         self, query_text: str, top_k: int = 5, rerank_top_k: int | None = None, **kwargs
     ) -> RAGResponse:
         """
-        Exécute une requête sur le pipeline RAG
+        Exécute une requête sur le pipeline RAG.
+
+        Orchestre séquentiellement : réécriture, retrieval + dédoublonnage,
+        reranking, génération et formatage des citations.
 
         Args:
             query_text: Texte de la requête
             top_k: Nombre de documents à récupérer
             rerank_top_k: Nombre de documents après reranking
-            **kwargs: Paramètres supplémentaires
+            **kwargs: Paramètres supplémentaires par étape
+                (rewriter_params, retriever_params, reranker_params,
+                llm_params, include_citations)
 
         Returns:
-            Réponse RAG avec sources
+            Réponse RAG avec sources et métadonnées d'exécution
         """
-        logger.info(f"Requête reçue: {query_text}")
+        logger.info("Requête reçue: %s", query_text)
+        metadata: dict[str, Any] = {"original_query": query_text, "steps": [], "top_k": top_k}
 
-        metadata = {"original_query": query_text, "steps": [], "top_k": top_k}
-
-        # 1. Query Rewriting (optionnel)
-        queries = [query_text]
-        if self.query_rewriter:
-            try:
-                queries = self.query_rewriter.rewrite(
-                    query_text, **kwargs.get("rewriter_params", {})
-                )
-                logger.info(f"Requête réécrite en {len(queries)} variantes")
-                metadata["steps"].append({"step": "query_rewriting", "num_queries": len(queries)})
-            except Exception as e:
-                logger.error(f"Erreur lors du query rewriting: {e}")
-                queries = [query_text]
-
-        # 2. Embedding et Retrieval
-        all_documents = []
-        for query in queries:
-            try:
-                query_obj = Query(text=query)
-                query_obj.embedding = self.embedder.embed_query(query)
-                # 3. Retrieval — dans le même bloc pour éviter qu'un échec
-                # d'embedding ne laisse tomber le retrieval sur un objet non embeddé
-                docs = self.retriever.retrieve(
-                    query_obj, top_k=top_k, **kwargs.get("retriever_params", {})
-                )
-                all_documents.extend(docs)
-            except Exception as e:
-                logger.error(
-                    f"Erreur lors de l'embedding ou du retrieval pour '{query}': {e} — variante ignorée"
-                )
-                continue
-
-        # Dédoublonnage par doc_id stable (fix #9)
-        # On n'utilise que les IDs non-None pour la déduplication : si doc_id est None
-        # (ne devrait pas arriver après le fix des vector stores, mais par sécurité),
-        # on conserve le document plutôt que de le supprimer à tort.
-        seen_ids: set[str] = set()
-        unique_docs: list[Document] = []
-        for doc in all_documents:
-            if doc.doc_id is None:
-                # Pas d'ID stable → on garde le doc (cas de fallback)
-                unique_docs.append(doc)
-            elif doc.doc_id not in seen_ids:
-                seen_ids.add(doc.doc_id)
-                unique_docs.append(doc)
-            # else : doublon avec ID stable → ignoré
-
-        logger.info(f"{len(unique_docs)} documents uniques récupérés")
-        metadata["steps"].append({"step": "retrieval", "num_docs": len(unique_docs)})
-
-        # 4. Reranking (optionnel)
-        if self.reranker and unique_docs:
-            try:
-                rerank_k = rerank_top_k or top_k
-                query_obj = Query(text=query_text)
-                unique_docs = self.reranker.rerank(
-                    query_obj,
-                    unique_docs,
-                    top_k=rerank_k,
-                    **kwargs.get("reranker_params", {}),
-                )
-                logger.info(f"Documents rerankés, top {len(unique_docs)} conservés")
-                metadata["steps"].append({"step": "reranking", "num_docs": len(unique_docs)})
-            except Exception as e:
-                logger.error(f"Erreur lors du reranking: {e}")
-
-        # 5. Génération de la réponse
-        try:
-            answer = self.llm.generate_with_context(
-                query_text, unique_docs, **kwargs.get("llm_params", {})
-            )
-            logger.info("Réponse générée avec succès")
-            metadata["steps"].append({"step": "generation", "answer_length": len(answer)})
-        except Exception as e:
-            logger.error(f"Erreur lors de la génération: {e}")
-            answer = f"Erreur lors de la génération de la réponse: {str(e)}"
-
-        # 6. Formatage avec citations (optionnel)
-        if kwargs.get("include_citations", False) and unique_docs:
-            answer = self._format_with_citations(answer, unique_docs)
-            metadata["citations_added"] = True
+        queries = self._rewrite_query(query_text, metadata, kwargs.get("rewriter_params", {}))
+        unique_docs = self._retrieve_documents(
+            queries, top_k, metadata, kwargs.get("retriever_params", {})
+        )
+        unique_docs = self._rerank_documents(
+            query_text,
+            unique_docs,
+            rerank_top_k or top_k,
+            metadata,
+            kwargs.get("reranker_params", {}),
+        )
+        answer = self._generate_answer(
+            query_text, unique_docs, metadata, kwargs.get("llm_params", {})
+        )
+        answer = self._apply_citations(
+            answer, unique_docs, bool(kwargs.get("include_citations", False)), metadata
+        )
 
         return RAGResponse(answer=answer, sources=unique_docs, metadata=metadata, query=query_text)
 
