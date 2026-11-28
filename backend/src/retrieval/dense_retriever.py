@@ -76,51 +76,33 @@ class DenseRetriever(IRetriever):
                 **(getattr(query, "filters", None) or {}),
             }
 
-        # Recherche vectorielle (le vector store peut retourner des Chunks ou Documents)
-        raw_results = self.vector_store.search(
+        # Recherche vectorielle — le contrat IVectorStore.search() retourne list[Document]
+        documents = self.vector_store.search(
             query_embedding=query_embedding, top_k=k, filters=search_filters
         )
 
-        # Normaliser les résultats en objets `Document`
-        normalized: list[Document] = []
-        for item in raw_results:
-            if isinstance(item, Document):
-                normalized.append(item)
-            else:
-                # Supporter Chunk-like objects (duck-typing)
-                content = getattr(item, "content", str(item))
-                meta = getattr(item, "metadata", {}) or {}
-                # Si l'objet possède un doc_id ou chunk_id, l'utiliser
-                doc_id = (
-                    getattr(item, "doc_id", None)
-                    or getattr(item, "chunk_id", None)
-                    or meta.get("doc_id")
-                )
-                doc = Document(content=content, metadata=meta)
-                if doc_id:
-                    doc.doc_id = doc_id
-                # Si un score existe dans metadata, le placer également sur l'objet Document.score
-                if "score" in meta:
-                    try:
-                        doc.score = float(meta.get("score"))
-                    except Exception:
-                        doc.score = None
-                normalized.append(doc)
+        # Synchroniser doc.score si le score n'est renseigné que dans metadata
+        for doc in documents:
+            if doc.score is None and "score" in doc.metadata:
+                try:
+                    doc.score = float(doc.metadata["score"])
+                except (TypeError, ValueError):
+                    doc.score = None
 
         # Filtrer par seuil de similarité si configuré
         if self.config.similarity_threshold is not None:
-            normalized = [
+            documents = [
                 d
-                for d in normalized
-                if (getattr(d, "score", None) or d.metadata.get("score", 0))
+                for d in documents
+                if (d.score if d.score is not None else d.metadata.get("score", 0))
                 >= self.config.similarity_threshold
             ]
 
         # Normaliser les scores si demandé
-        if self.config.normalize_scores and normalized:
-            normalized = self._normalize_scores(normalized)
+        if self.config.normalize_scores and documents:
+            documents = self._normalize_scores(documents)
 
-        return normalized
+        return documents
 
     def _normalize_scores(self, documents: list[Document]) -> list[Document]:
         """
@@ -132,7 +114,10 @@ class DenseRetriever(IRetriever):
         Returns:
             Documents avec scores normalisés
         """
-        scores = [doc.metadata.get("score", 0) for doc in documents]
+        scores = [
+            doc.score if doc.score is not None else doc.metadata.get("score", 0)
+            for doc in documents
+        ]
         if not scores:
             return documents
 
@@ -144,14 +129,16 @@ class DenseRetriever(IRetriever):
             # Tous les scores sont identiques
             for doc in documents:
                 doc.metadata["score"] = 1.0
+                doc.score = 1.0
             return documents
 
         # Normalisation min-max
         for doc in documents:
-            original_score = doc.metadata.get("score", 0)
+            original_score = doc.score if doc.score is not None else doc.metadata.get("score", 0)
             normalized_score = (original_score - min_score) / score_range
             doc.metadata["score"] = normalized_score
             doc.metadata["original_score"] = original_score
+            doc.score = normalized_score
 
         return documents
 

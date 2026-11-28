@@ -74,14 +74,16 @@ class ChromaVectorStore(IVectorStore):
 
             for i in range(len(docs_list)):
                 meta = metadatas[i] if i < len(metadatas) else {}
+                score: float | None = None
                 # assigner le score depuis distances si disponible
                 if distances and i < len(distances) and distances[i] is not None:
-                    meta = {**meta, "score": float(distances[i])}
+                    score = float(distances[i])
+                    meta = {**meta, "score": score}
 
                 # fix #9: passer l'ID stable du vector store pour que la
                 # déduplication dans l'orchestrateur fonctionne correctement
                 stable_id = ids[i] if i < len(ids) else None
-                doc = Document(content=docs_list[i], metadata=meta, doc_id=stable_id)
+                doc = Document(content=docs_list[i], metadata=meta, doc_id=stable_id, score=score)
                 # si embedding fourni, on peut l'attacher comme attribut custom
                 if embeddings and i < len(embeddings):
                     doc.embedding = embeddings[i]

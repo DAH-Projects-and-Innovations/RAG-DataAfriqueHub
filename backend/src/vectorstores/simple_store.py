@@ -113,25 +113,42 @@ class FAISSVectorStore(IVectorStore):
         query_embedding: list[float],
         top_k: int = 5,
         filters: dict[str, Any] | None = None,
-    ) -> list[Chunk]:
-        query_vec = np.array([query_embedding]).astype("float32")
-        # Normalisation de la requête pour la similarité cosine
-        faiss.normalize_L2(query_vec)
+    ) -> list[Document]:
+        if self.index.ntotal == 0:
+            return []
+
+        query_vec = np.array([query_embedding], dtype="float32")
+        if self.distance_metric == "cosine":
+            faiss.normalize_L2(query_vec)
 
         # Sur-échantillonnage : FAISS ne filtre pas nativement,
         # on compense en cherchant plus de candidats avant le post-filtre.
         fetch_k = top_k * 4 if filters else top_k
-        distances, indices = self.index.search(query_vec, min(fetch_k, self.index.ntotal or 1))
+        distances, indices = self.index.search(query_vec, min(fetch_k, self.index.ntotal))
 
-        results: list[Chunk] = []
-        for idx in indices[0]:
-            if idx == -1 or idx not in self.chunks_map:
+        results: list[Document] = []
+        for dist, idx in zip(distances[0], indices[0], strict=True):
+            if idx == -1 or int(idx) not in self.chunks_map:
                 continue  # -1 = aucun résultat FAISS
-            chunk = self.chunks_map[idx]
+            chunk = self.chunks_map[int(idx)]
+            chunk_meta = getattr(chunk, "metadata", None) or {}
             # Post-filtrage : on vérifie chaque condition du dict `filters`
-            if filters and not all(chunk.metadata.get(k) == v for k, v in filters.items()):
+            if filters and not all(chunk_meta.get(k) == v for k, v in filters.items()):
                 continue
-            results.append(chunk)
+
+            score = float(dist)
+            meta = {**chunk_meta, "score": score}
+            stable_id = (
+                getattr(chunk, "chunk_id", None) or getattr(chunk, "doc_id", None) or str(int(idx))
+            )
+            results.append(
+                Document(
+                    content=chunk.content,
+                    metadata=meta,
+                    doc_id=stable_id,
+                    score=score,
+                )
+            )
             if len(results) >= top_k:
                 break
 
