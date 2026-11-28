@@ -111,6 +111,23 @@ class ChromaVectorStore(IVectorStore):
             logger.error(f"Erreur lors de la suppression avec filtre {where}: {e}")
             raise
 
+    def get_all_documents(self) -> list[Document]:
+        """
+        Retourne tous les documents de la collection Chroma.
+
+        Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
+        """
+        result = self.collection.get(include=["documents", "metadatas", "ids"])
+        docs: list[Document] = []
+        for content, meta, stable_id in zip(
+            result.get("documents") or [],
+            result.get("metadatas") or [],
+            result.get("ids") or [],
+        ):
+            docs.append(Document(content=content, metadata=meta or {}, doc_id=stable_id))
+        logger.debug("get_all_documents(): %d documents récupérés depuis Chroma", len(docs))
+        return docs
+
     def delete_collection(self, collection_name: str) -> None:
         try:
             self.client.delete_collection(name=collection_name)

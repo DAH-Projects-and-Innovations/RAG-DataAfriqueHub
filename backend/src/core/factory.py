@@ -122,6 +122,31 @@ class RAGPipelineFactory:
         retriever_config["params"]["vector_store"] = vector_store
         retriever_config["params"]["embedder"] = embedder
 
+        # Fix issue #22: inject document corpus for BM25 / Hybrid modes.
+        # The retriever params may declare search_type="bm25"|"hybrid", or the
+        # top-level retrieval mode may be one of those — in both cases we need to
+        # hand the full in-memory corpus to the retriever so BM25Retriever can
+        # build its index.  We attempt get_all_documents() on the vector store;
+        # if it raises NotImplementedError (e.g. Pinecone) we log a clear warning
+        # and fall back to an empty list, which will surface as a ValueError in
+        # _get_bm25_retriever() if the mode is actually used.
+        _retrieval_mode = retriever_config["params"].get("search_type", "similarity")
+        if _retrieval_mode in ("bm25", "hybrid"):
+            try:
+                retriever_config["params"]["documents"] = vector_store.get_all_documents()
+                logger.info(
+                    "BM25/Hybrid mode: %d documents loaded from vector store",
+                    len(retriever_config["params"]["documents"]),
+                )
+            except NotImplementedError as exc:
+                logger.warning(
+                    "BM25/Hybrid mode requested but vector store does not support "
+                    "get_all_documents(): %s — 'documents' will be empty. "
+                    "Switch to a local vector store (Chroma, FAISS) to use BM25/Hybrid.",
+                    exc,
+                )
+                retriever_config["params"]["documents"] = []
+
         retriever = cls._create_component("retrievers", retriever_config)
 
         # 1. Créer le PromptManager d'abord
