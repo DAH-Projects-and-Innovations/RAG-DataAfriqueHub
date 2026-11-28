@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from src.api.dependencies import get_pipeline, verify_api_key
 from src.api.routes import ingest, query
 from src.api.routes.models import router as models_router
+from src.core.exceptions import RAGPipelineError
 
 # Taille maximale autorisée pour les uploads (50 MB)
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -54,10 +55,20 @@ app.include_router(models_router)
 
 @app.get("/health")
 def health(pipeline=Depends(get_pipeline)):
+    config_name = os.getenv("RAG_CONFIG", "unknown")
+    try:
+        stats = pipeline.get_stats()
+    except RAGPipelineError as exc:
+        # Ne pas répondre « up » avec un faux succès : 503 pour que les
+        # healthchecks (docker, load balancer) détectent un pipeline cassé.
+        return JSONResponse(
+            status_code=503,
+            content={"status": "down", "config": config_name, **exc.to_dict()},
+        )
     return {
         "status": "up",
-        "config": os.getenv("RAG_CONFIG", "unknown"),
-        "stats": pipeline.get_stats(),
+        "config": config_name,
+        "stats": stats,
     }
 
 

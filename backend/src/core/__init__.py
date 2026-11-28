@@ -1,3 +1,10 @@
+from .exceptions import (
+    EmbeddingError,
+    GenerationError,
+    RAGPipelineError,
+    RetrievalError,
+    VectorStoreError,
+)
 from .factory import RAGPipelineFactory
 from .interfaces import (
     ILLM,
@@ -32,4 +39,10 @@ __all__ = [
     "ComponentRegistry",
     "RAGPipeline",
     "RAGPipelineFactory",
+    # Exceptions
+    "RAGPipelineError",
+    "EmbeddingError",
+    "RetrievalError",
+    "GenerationError",
+    "VectorStoreError",
 ]

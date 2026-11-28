@@ -236,6 +236,65 @@ class TestIngestEndpoint:
             app.dependency_overrides.clear()
 
 
+# ─── Tests mapping exceptions métier → statuts HTTP (issue #29) ──────────────
+
+
+class TestPipelineErrorMapping:
+    def _client_with_pipeline(self, pipeline):
+        from src.api.dependencies import get_pipeline
+        from src.api.main import app
+
+        app.dependency_overrides[get_pipeline] = lambda: pipeline
+        return TestClient(app)
+
+    def test_generation_error_returns_502_with_structured_detail(self):
+        from src.api.main import app
+        from src.core.exceptions import GenerationError
+
+        pipeline = _make_mock_pipeline()
+        pipeline.query.side_effect = GenerationError("LLM hors service")
+        try:
+            response = self._client_with_pipeline(pipeline).post("/query", json={"question": "q"})
+            assert response.status_code == 502
+            detail = response.json()["detail"]
+            assert detail["error"] == "GenerationError"
+            assert detail["step"] == "generation"
+            assert "LLM hors service" in detail["message"]
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_retrieval_and_embedding_errors_return_503(self):
+        from src.api.main import app
+        from src.core.exceptions import EmbeddingError, RetrievalError
+
+        try:
+            for exc in (RetrievalError("store down"), EmbeddingError("embedder down")):
+                pipeline = _make_mock_pipeline()
+                pipeline.query.side_effect = exc
+                response = self._client_with_pipeline(pipeline).post(
+                    "/query", json={"question": "q"}
+                )
+                assert response.status_code == 503
+                assert response.json()["detail"]["error"] == type(exc).__name__
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_returns_503_when_stats_fail(self):
+        from src.api.main import app
+        from src.core.exceptions import RAGPipelineError
+
+        pipeline = _make_mock_pipeline()
+        pipeline.get_stats.side_effect = RAGPipelineError("stats KO", step="stats")
+        try:
+            response = self._client_with_pipeline(pipeline).get("/health")
+            assert response.status_code == 503
+            body = response.json()
+            assert body["status"] == "down"
+            assert body["step"] == "stats"
+        finally:
+            app.dependency_overrides.clear()
+
+
 # ─── Tests thread-safety de get_pipeline() (issue #24) ───────────────────────
 
 
