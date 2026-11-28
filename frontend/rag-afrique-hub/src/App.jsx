@@ -151,6 +151,7 @@ function App() {
 
   const [streamingId, setStreamingId] = useState(null);
   const abortControllerRef = useRef(null);
+  const stoppedRef = useRef(false);
   const textareaRef = useRef(null);
 
   //  SAUVEGARDE AUTOMATIQUE
@@ -163,6 +164,7 @@ function App() {
   }, [uploadedFiles]);
 
   const handleStop = () => {
+    stoppedRef.current = true;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -178,6 +180,7 @@ function App() {
     const assistantId = `assistant-${Date.now()}`;
     const currentInput = input;
     abortControllerRef.current = new AbortController();
+    stoppedRef.current = false;
     // Ne conserver que le dernier message de l'assistant et le dernier message de l'utilisateur
     const historySnapshot = [];
     const rev = [...messages].slice().reverse();
@@ -217,6 +220,9 @@ function App() {
       setStreamingId(assistantId);
 
         for (let i = 0; i < fullResponse.length; i++) {
+        // Fix issue #19: break out of the typing loop if the user clicked Stop
+        if (stoppedRef.current) break;
+
         const char = fullResponse[i];
 
         setMessages(prev =>
