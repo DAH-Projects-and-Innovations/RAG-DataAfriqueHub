@@ -123,6 +123,7 @@ class ChromaVectorStore(IVectorStore):
             result.get("documents") or [],
             result.get("metadatas") or [],
             result.get("ids") or [],
+            strict=False,
         ):
             docs.append(Document(content=content, metadata=meta or {}, doc_id=stable_id))
         logger.debug("get_all_documents(): %d documents récupérés depuis Chroma", len(docs))

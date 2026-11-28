@@ -13,14 +13,16 @@ Usage rapide:
     >>> from src.core import RAGPipelineFactory
     >>> from src.implementations import register_all_components
     >>>
-    >>> register_all_components()
-    >>> config = RAGPipelineFactory.load_config('configs/hybrid.yaml')
-    >>> pipeline = RAGPipelineFactory.create_from_config(config)
+    >>> registry = register_all_components()
+    >>> factory = RAGPipelineFactory(registry=registry)
+    >>> config = factory.load_config('configs/hybrid.yaml')
+    >>> pipeline = factory.create_from_config(config)
     >>>
     >>> response = pipeline.query("Quelle est la question?")
     >>> print(response.answer)
 
 Composants principaux:
+    - ComponentRegistry: Registre instance-based des composants
     - RAGPipeline: Orchestrateur central
     - RAGPipelineFactory: Factory pour créer des pipelines
     - IDocumentLoader, IChunker, IEmbedder, etc.: Interfaces abstraites
@@ -37,6 +39,8 @@ __license__ = "MIT"
 from .core import (
     ILLM,
     Chunk,
+    # Core classes
+    ComponentRegistry,
     # Models
     Document,
     IChunker,
@@ -48,7 +52,6 @@ from .core import (
     IRetriever,
     IVectorStore,
     Query,
-    # Core classes
     RAGPipeline,
     RAGPipelineFactory,
     RAGResponse,
@@ -72,6 +75,7 @@ __all__ = [
     "IQueryRewriter",
     "ILLM",
     # Core classes
+    "ComponentRegistry",
     "RAGPipeline",
     "RAGPipelineFactory",
 ]
@@ -99,14 +103,15 @@ def quick_start(config_path: str = "configs/hybrid.yaml"):
     try:
         from .implementations import register_all_components
 
-        # Enregistrer tous les composants
-        register_all_components()
+        # Enregistrer tous les composants dans un registre dédié
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
 
         # Charger la configuration
-        config = RAGPipelineFactory.load_config(config_path)
+        config = factory.load_config(config_path)
 
         # Créer le pipeline
-        pipeline = RAGPipelineFactory.create_from_config(config)
+        pipeline = factory.create_from_config(config)
 
         print(f"✅ Pipeline initialisé avec la configuration: {config_path}")
         return pipeline
@@ -126,8 +131,8 @@ def list_available_components():
     try:
         from .implementations import register_all_components
 
-        register_all_components()
-        return RAGPipelineFactory.list_components()
+        registry = register_all_components()
+        return registry.list_components()
     except Exception as e:
         print(f"❌ Erreur: {e}")
         return {}
@@ -195,9 +200,10 @@ def create_default_pipeline():
     try:
         from .implementations import register_all_components
 
-        register_all_components()
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
 
-        pipeline = RAGPipelineFactory.create_from_config(DEFAULT_CONFIG)
+        pipeline = factory.create_from_config(DEFAULT_CONFIG)
         print("✅ Pipeline créé avec la configuration par défaut")
         return pipeline
 

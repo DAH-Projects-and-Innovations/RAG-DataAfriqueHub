@@ -11,46 +11,44 @@ from src.retrieval.reranker import RerankerConfig
 
 from .config_schema import PipelineConfigSchema
 from .orchestrator import RAGPipeline
+from .registry import ComponentRegistry
 
 logger = logging.getLogger(__name__)
 
 
 class RAGPipelineFactory:
-    """Factory pour créer des pipelines RAG à partir de configurations"""
+    """
+    Factory pour créer des pipelines RAG à partir de configurations.
 
-    # Registre des implémentations disponibles
-    _registry: dict[str, dict[str, type]] = {
-        "embedders": {},
-        "vector_stores": {},
-        "retrievers": {},
-        "rerankers": {},
-        "query_rewriters": {},
-        "llms": {},
-        "loaders": {},
-        "chunkers": {},
-        "prompt_managers": {},
-    }
+    Utilise un ComponentRegistry injecté par instance plutôt qu'un état global
+    mutable de classe, facilitant l'injection de dépendances et l'isolation des tests.
+    """
 
-    @classmethod
-    def register_component(cls, component_type: str, name: str, component_class: type):
+    def __init__(self, registry: ComponentRegistry | None = None) -> None:
         """
-        Enregistre une implémentation de composant
+        Initialise la factory avec un registre de composants dédié.
+
+        Args:
+            registry: Instance de ComponentRegistry à utiliser. Si None, un
+                registre vide est créé pour cette instance.
+        """
+        self.registry = registry if registry is not None else ComponentRegistry()
+
+    def register_component(self, component_type: str, name: str, component_class: Any) -> None:
+        """
+        Enregistre une implémentation de composant dans le registre de cette factory.
 
         Args:
             component_type: Type de composant (embedders, vector_stores, etc.)
             name: Nom de l'implémentation
-            component_class: Classe à enregistrer
+            component_class: Classe ou callable à enregistrer
         """
-        if component_type not in cls._registry:
-            raise ValueError(f"Type de composant inconnu: {component_type}")
+        self.registry.register(component_type, name, component_class)
 
-        cls._registry[component_type][name] = component_class
-        logger.info(f"Composant enregistré: {component_type}/{name}")
-
-    @classmethod
-    def load_config(cls, config_path: str) -> dict[str, Any]:
+    @staticmethod
+    def load_config(config_path: str) -> dict[str, Any]:
         """
-        Charge une configuration depuis un fichier YAML ou JSON
+        Charge une configuration depuis un fichier YAML ou JSON.
 
         Args:
             config_path: Chemin vers le fichier de configuration
@@ -72,7 +70,7 @@ class RAGPipelineFactory:
                 raise ValueError(f"Format non supporté: {path.suffix}")
 
         # Remplacement des variables d'environnement
-        config = cls._replace_env_vars(config)
+        config = RAGPipelineFactory._replace_env_vars(config)
 
         # Validation du schéma avec Pydantic (erreur claire au démarrage)
         try:
@@ -84,25 +82,24 @@ class RAGPipelineFactory:
             )
             raise ValueError(f"Configuration invalide dans '{config_path}':\n{errors}") from exc
 
-        logger.info(f"Configuration chargée depuis: {config_path}")
+        logger.info("Configuration chargée depuis: %s", config_path)
         return config
 
-    @classmethod
-    def _replace_env_vars(cls, config: Any) -> Any:
-        """Remplace les variables d'environnement dans la configuration"""
+    @staticmethod
+    def _replace_env_vars(config: Any) -> Any:
+        """Remplace les variables d'environnement dans la configuration."""
         if isinstance(config, dict):
-            return {k: cls._replace_env_vars(v) for k, v in config.items()}
+            return {k: RAGPipelineFactory._replace_env_vars(v) for k, v in config.items()}
         elif isinstance(config, list):
-            return [cls._replace_env_vars(item) for item in config]
+            return [RAGPipelineFactory._replace_env_vars(item) for item in config]
         elif isinstance(config, str) and config.startswith("${") and config.endswith("}"):
             env_var = config[2:-1]
             return os.getenv(env_var, config)
         return config
 
-    @classmethod
-    def create_from_config(cls, config: dict[str, Any]) -> RAGPipeline:
+    def create_from_config(self, config: dict[str, Any]) -> RAGPipeline:
         """
-        Crée un pipeline RAG à partir d'une configuration
+        Crée un pipeline RAG à partir d'une configuration.
 
         Args:
             config: Dictionnaire de configuration
@@ -113,8 +110,8 @@ class RAGPipelineFactory:
         logger.info("Création du pipeline depuis la configuration")
 
         # Création des composants obligatoires
-        embedder = cls._create_component("embedders", config["embedder"])
-        vector_store = cls._create_component("vector_stores", config["vector_store"])
+        embedder = self._create_component("embedders", config["embedder"])
+        vector_store = self._create_component("vector_stores", config["vector_store"])
 
         retriever_config = config["retriever"].copy()
         retriever_config["params"] = config["retriever"]["params"].copy()
@@ -147,10 +144,10 @@ class RAGPipelineFactory:
                 )
                 retriever_config["params"]["documents"] = []
 
-        retriever = cls._create_component("retrievers", retriever_config)
+        retriever = self._create_component("retrievers", retriever_config)
 
         # 1. Créer le PromptManager d'abord
-        prompt_manager = cls._create_component("prompt_managers", config["prompt_managers"])
+        prompt_manager = self._create_component("prompt_managers", config["prompt_managers"])
 
         # 2. Passer le prompt_manager aux params du LLM avant création
         llm_config = config["llm"].copy()
@@ -159,11 +156,11 @@ class RAGPipelineFactory:
         llm_config["params"]["prompt_manager"] = prompt_manager
         llm_config["params"]["provider"] = llm_config["name"]  # ex: 'ollama'
 
-        llm = cls._create_component("llms", llm_config)
+        llm = self._create_component("llms", llm_config)
         # Chunker optionnel (si absent, la route ingest utilisera ConfigurableChunker par défaut)
         chunker = None
         if "chunker" in config:
-            chunker = cls._create_component("chunkers", config["chunker"])
+            chunker = self._create_component("chunkers", config["chunker"])
 
         # Création des composants optionnels
         query_rewriter = None
@@ -173,10 +170,10 @@ class RAGPipelineFactory:
             query_rewriter_config["params"] = config["query_rewriter"]["params"].copy()
 
             query_rewriter_config["params"]["llm"] = llm
-            query_rewriter = cls._create_component("query_rewriters", query_rewriter_config)
+            query_rewriter = self._create_component("query_rewriters", query_rewriter_config)
         reranker = None
         if "reranker" in config:
-            reranker = cls._create_component("rerankers", config["reranker"])
+            reranker = self._create_component("rerankers", config["reranker"])
         # Création du pipeline — on fusionne pipeline_config et models pour exposition via /models
         pipeline_cfg = dict(config.get("pipeline_config", {}))
         pipeline_cfg["models"] = config.get("models", [])
@@ -195,10 +192,9 @@ class RAGPipelineFactory:
         logger.info("Pipeline créé avec succès")
         return pipeline
 
-    @classmethod
-    def _create_component(cls, component_type: str, component_config: dict[str, Any]):
+    def _create_component(self, component_type: str, component_config: dict[str, Any]):
         """
-        Crée un composant à partir de sa configuration
+        Crée un composant à partir de sa configuration.
 
         Args:
             component_type: Type de composant
@@ -207,18 +203,11 @@ class RAGPipelineFactory:
         Returns:
             Instance du composant
         """
-
         name = component_config["name"]
         params = component_config.get("params", {}).copy()  # Copier pour ne pas modifier l'original
 
-        if name not in cls._registry[component_type]:
-            available = ", ".join(cls._registry[component_type].keys())
-            raise ValueError(
-                f"Composant non enregistré: {component_type}/{name}. Disponibles: {available}"
-            )
-
-        component_class = cls._registry[component_type][name]
-        logger.debug(f"Création du composant: {component_type}/{name}")
+        component_class = self.registry.get(component_type, name)
+        logger.debug("Création du composant: %s/%s", component_type, name)
 
         try:
             # Gérer les rerankers spécialement pour convertir top_n en RerankerConfig
@@ -229,13 +218,12 @@ class RAGPipelineFactory:
 
             return component_class(**params)
         except Exception as e:
-            logger.error(f"Erreur lors de la création de {component_type}/{name}: {e}")
+            logger.error("Erreur lors de la création de %s/%s: %s", component_type, name, e)
             raise
 
-    @classmethod
-    def list_components(cls, component_type: str | None = None) -> dict[str, list]:
+    def list_components(self, component_type: str | None = None) -> dict[str, list[str]]:
         """
-        Liste les composants enregistrés
+        Liste les composants enregistrés dans le registre de cette factory.
 
         Args:
             component_type: Type spécifique ou None pour tous
@@ -243,9 +231,4 @@ class RAGPipelineFactory:
         Returns:
             Dictionnaire des composants disponibles
         """
-        if component_type:
-            if component_type not in cls._registry:
-                raise ValueError(f"Type inconnu: {component_type}")
-            return {component_type: list(cls._registry[component_type].keys())}
-
-        return {k: list(v.keys()) for k, v in cls._registry.items()}
+        return self.registry.list_components(component_type)

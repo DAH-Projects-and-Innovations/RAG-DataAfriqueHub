@@ -254,12 +254,97 @@ class TestCreateFromConfig:
 
         config = deepcopy(VALID_CONFIG)
         original_config = deepcopy(config)
+        factory = RAGPipelineFactory()
 
-        with patch("src.core.factory.RAGPipelineFactory._create_component") as mock_create:
+        with patch.object(factory, "_create_component") as mock_create:
             mock_create.return_value = object()
-            RAGPipelineFactory.create_from_config(config)
+            factory.create_from_config(config)
 
         assert config == original_config
+
+
+# ─── Tests ComponentRegistry & isolation de RAGPipelineFactory (issue #26) ───
+
+
+class TestComponentRegistry:
+    """Vérifie l'isolation et l'injection de dépendances du registre de composants."""
+
+    def test_factory_has_no_global_mutable_class_registry(self):
+        assert not hasattr(RAGPipelineFactory, "_registry")
+
+    def test_factory_instances_have_isolated_registries(self):
+        class DummyA:
+            pass
+
+        class DummyB:
+            pass
+
+        factory_a = RAGPipelineFactory()
+        factory_b = RAGPipelineFactory()
+
+        factory_a.register_component("embedders", "only_in_a", DummyA)
+        factory_b.register_component("embedders", "only_in_b", DummyB)
+
+        assert factory_a.list_components("embedders") == {"embedders": ["only_in_a"]}
+        assert factory_b.list_components("embedders") == {"embedders": ["only_in_b"]}
+        with pytest.raises(ValueError, match="Composant non enregistré"):
+            factory_a.registry.get("embedders", "only_in_b")
+
+    def test_injected_registry_creates_component(self):
+        from src.core.registry import ComponentRegistry
+
+        class CustomEmbedder:
+            def __init__(self, dim: int = 128):
+                self.dim = dim
+
+        registry = ComponentRegistry()
+        registry.register("embedders", "custom", CustomEmbedder)
+
+        factory = RAGPipelineFactory(registry=registry)
+        instance = factory._create_component("embedders", {"name": "custom", "params": {"dim": 64}})
+        assert isinstance(instance, CustomEmbedder)
+        assert instance.dim == 64
+
+    def test_registry_copy_is_independent(self):
+        from src.core.registry import ComponentRegistry
+
+        class CompA:
+            pass
+
+        class CompB:
+            pass
+
+        base = ComponentRegistry()
+        base.register("embedders", "a", CompA)
+
+        cloned = base.copy()
+        cloned.register("embedders", "b", CompB)
+
+        assert base.list_components("embedders") == {"embedders": ["a"]}
+        assert cloned.list_components("embedders") == {"embedders": ["a", "b"]}
+
+    def test_registry_unknown_type_raises(self):
+        from src.core.registry import ComponentRegistry
+
+        registry = ComponentRegistry()
+        with pytest.raises(ValueError, match="Type de composant inconnu"):
+            registry.register("unknown_type", "foo", object)
+        with pytest.raises(ValueError, match="Type inconnu"):
+            registry.list_components("unknown_type")
+
+    def test_register_all_components_returns_fresh_isolated_registries(self):
+        from src.implementations import register_all_components
+
+        reg1 = register_all_components()
+        reg2 = register_all_components()
+
+        assert reg1 is not reg2
+        assert "chroma" in reg1.list_components("vector_stores")["vector_stores"]
+
+        # Muter reg1 ne doit pas affecter reg2
+        reg1.register("vector_stores", "ephemeral_test_store", object)
+        assert "ephemeral_test_store" in reg1.list_components("vector_stores")["vector_stores"]
+        assert "ephemeral_test_store" not in reg2.list_components("vector_stores")["vector_stores"]
 
 
 # ─── Tests IVectorStore.delete ────────────────────────────────────────────────
@@ -389,17 +474,19 @@ class TestFAISSVectorStoreRegistration:
         from src.implementations import register_all_components
         from src.vectorstores.simple_store import FAISSVectorStore
 
-        register_all_components()
-        registered = RAGPipelineFactory.list_components("vector_stores")["vector_stores"]
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
+        registered = factory.list_components("vector_stores")["vector_stores"]
         assert "faiss" in registered
-        assert RAGPipelineFactory._registry["vector_stores"]["faiss"] is FAISSVectorStore
+        assert registry.get("vector_stores", "faiss") is FAISSVectorStore
 
     def test_create_faiss_component_via_factory(self, tmp_path):
         from src.implementations import register_all_components
         from src.vectorstores.simple_store import FAISSVectorStore
 
-        register_all_components()
-        store = RAGPipelineFactory._create_component(
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
+        store = factory._create_component(
             "vector_stores",
             {
                 "name": "faiss",

@@ -2,7 +2,7 @@ import logging
 
 from src.chunkers.basic_chunker import ConfigurableChunker
 from src.chunkers.semantic_chunker import SemanticChunker
-from src.core.factory import RAGPipelineFactory
+from src.core.registry import ComponentRegistry
 from src.embedders.dummy_embedder import LocalSentenceEmbedder
 from src.embedders.openai_embedder import OpenAIEmbedder
 from src.implementations.llm_query_rewriter import LLMQueryRewriter
@@ -18,32 +18,43 @@ from src.vectorstores.simple_store import FAISSVectorStore
 logger = logging.getLogger(__name__)
 
 
-def register_all_components():
-    f = RAGPipelineFactory
-    f.register_component("loaders", "text_loader", UnifiedDocumentLoader)
-    f.register_component("chunkers", "overlap_chunker", ConfigurableChunker)
-    f.register_component("chunkers", "semantic_chunker", SemanticChunker)
-    f.register_component("embedders", "sentence_transformers", LocalSentenceEmbedder)
-    f.register_component("embedders", "openai", OpenAIEmbedder)
-    f.register_component("vector_stores", "chroma", ChromaVectorStore)
-    f.register_component("vector_stores", "faiss", FAISSVectorStore)
-    f.register_component("vector_stores", "pinecone", PineconeVectorStore)
-    f.register_component("retrievers", "vector_retriever", RetrievalStrategy)
-    f.register_component("rerankers", "cross_encoder", CrossEncoderReranker)
-    f.register_component("rerankers", "noop", NoOpReranker)
-    f.register_component("rerankers", "cohere", CohereReranker)
+def register_all_components(registry: ComponentRegistry | None = None) -> ComponentRegistry:
+    """
+    Enregistre tous les composants RAG dans un ComponentRegistry.
+
+    Args:
+        registry: Registre existant à peupler. Si None, un nouveau
+            ComponentRegistry isolé est créé et retourné.
+
+    Returns:
+        Le ComponentRegistry peuplé avec tous les composants standards.
+    """
+    reg = registry if registry is not None else ComponentRegistry()
+    reg.register("loaders", "text_loader", UnifiedDocumentLoader)
+    reg.register("chunkers", "overlap_chunker", ConfigurableChunker)
+    reg.register("chunkers", "semantic_chunker", SemanticChunker)
+    reg.register("embedders", "sentence_transformers", LocalSentenceEmbedder)
+    reg.register("embedders", "openai", OpenAIEmbedder)
+    reg.register("vector_stores", "chroma", ChromaVectorStore)
+    reg.register("vector_stores", "faiss", FAISSVectorStore)
+    reg.register("vector_stores", "pinecone", PineconeVectorStore)
+    reg.register("retrievers", "vector_retriever", RetrievalStrategy)
+    reg.register("rerankers", "cross_encoder", CrossEncoderReranker)
+    reg.register("rerankers", "noop", NoOpReranker)
+    reg.register("rerankers", "cohere", CohereReranker)
 
     # LLMs
-    f.register_component("llms", "mistral", LLMAdapterFactory)
-    f.register_component("llms", "huggingface", LLMAdapterFactory)
-    f.register_component("llms", "openai", LLMAdapterFactory)
-    f.register_component("llms", "gemini", LLMAdapterFactory)
-    f.register_component("llms", "ollama", LLMAdapterFactory)
+    reg.register("llms", "mistral", LLMAdapterFactory)
+    reg.register("llms", "huggingface", LLMAdapterFactory)
+    reg.register("llms", "openai", LLMAdapterFactory)
+    reg.register("llms", "gemini", LLMAdapterFactory)
+    reg.register("llms", "ollama", LLMAdapterFactory)
 
     # Query Rewriters
-    f.register_component("query_rewriters", "llm_rewriter", LLMQueryRewriter)
+    reg.register("query_rewriters", "llm_rewriter", LLMQueryRewriter)
 
     # Prompt Managers
-    f.register_component("prompt_managers", "default", lambda: create_default_prompt_manager())
+    reg.register("prompt_managers", "default", lambda: create_default_prompt_manager())
 
     logger.info("Composants RAG enregistrés avec succès.")
+    return reg
