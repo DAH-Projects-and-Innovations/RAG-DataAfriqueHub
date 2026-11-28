@@ -168,17 +168,17 @@ class HybridRetriever(IRetriever):
             score = doc.metadata.get(
                 "normalized_score" if self.config.normalize_scores else "score", 0
             )
-            doc_scores[doc.id]["doc"] = doc
-            doc_scores[doc.id]["scores"].append(("dense", score * self.config.dense_weight))
+            doc_scores[doc.doc_id]["doc"] = doc
+            doc_scores[doc.doc_id]["scores"].append(("dense", score * self.config.dense_weight))
 
         # Ajouter les scores BM25
         for doc in bm25_results:
             score = doc.metadata.get(
                 "normalized_score" if self.config.normalize_scores else "bm25_score", 0
             )
-            if doc_scores[doc.id]["doc"] is None:
-                doc_scores[doc.id]["doc"] = doc
-            doc_scores[doc.id]["scores"].append(("bm25", score * self.config.bm25_weight))
+            if doc_scores[doc.doc_id]["doc"] is None:
+                doc_scores[doc.doc_id]["doc"] = doc
+            doc_scores[doc.doc_id]["scores"].append(("bm25", score * self.config.bm25_weight))
 
         # Calculer les scores finaux
         fused_docs = []
@@ -221,15 +221,15 @@ class HybridRetriever(IRetriever):
         # Ajouter les scores RRF du dense retriever
         for rank, doc in enumerate(dense_results, start=1):
             rrf_contribution = 1.0 / (k + rank)
-            doc_scores[doc.id]["doc"] = doc
-            doc_scores[doc.id]["rrf_score"] += rrf_contribution * self.config.dense_weight
+            doc_scores[doc.doc_id]["doc"] = doc
+            doc_scores[doc.doc_id]["rrf_score"] += rrf_contribution * self.config.dense_weight
 
         # Ajouter les scores RRF du BM25 retriever
         for rank, doc in enumerate(bm25_results, start=1):
             rrf_contribution = 1.0 / (k + rank)
-            if doc_scores[doc.id]["doc"] is None:
-                doc_scores[doc.id]["doc"] = doc
-            doc_scores[doc.id]["rrf_score"] += rrf_contribution * self.config.bm25_weight
+            if doc_scores[doc.doc_id]["doc"] is None:
+                doc_scores[doc.doc_id]["doc"] = doc
+            doc_scores[doc.doc_id]["rrf_score"] += rrf_contribution * self.config.bm25_weight
 
         # Créer la liste fusionnée
         fused_docs = []
@@ -266,14 +266,14 @@ class HybridRetriever(IRetriever):
         # Collecter les scores
         for doc in dense_results:
             score = doc.metadata.get("normalized_score", 0)
-            doc_scores[doc.id] = {"doc": doc, "dense_score": score, "bm25_score": 0}
+            doc_scores[doc.doc_id] = {"doc": doc, "dense_score": score, "bm25_score": 0}
 
         for doc in bm25_results:
             score = doc.metadata.get("normalized_score", 0)
-            if doc.id in doc_scores:
-                doc_scores[doc.id]["bm25_score"] = score
+            if doc.doc_id in doc_scores:
+                doc_scores[doc.doc_id]["bm25_score"] = score
             else:
-                doc_scores[doc.id] = {"doc": doc, "dense_score": 0, "bm25_score": score}
+                doc_scores[doc.doc_id] = {"doc": doc, "dense_score": 0, "bm25_score": score}
 
         # Calculer le max des scores
         fused_docs = []

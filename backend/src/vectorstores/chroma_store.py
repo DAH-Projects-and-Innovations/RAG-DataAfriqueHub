@@ -119,7 +119,9 @@ class ChromaVectorStore(IVectorStore):
 
         Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
         """
-        result = self.collection.get(include=["documents", "metadatas", "ids"])
+        # Note : les IDs sont toujours retournés par Chroma ; on n'a pas à
+        # les inclure dans `include` (seuls documents/embeddings/metadatas/distances sont valides).
+        result = self.collection.get(include=["documents", "metadatas"])
         docs: list[Document] = []
         for content, meta, stable_id in zip(
             result.get("documents") or [],
