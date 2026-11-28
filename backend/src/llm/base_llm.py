@@ -202,8 +202,12 @@ class OpenAILLM(BaseLLM):
         # Merger les kwargs avec la config — `or` assure le fallback même si model=None
         params = {
             "model": kwargs.get("model") or self.config.model,
-            "temperature": kwargs.get("temperature") if kwargs.get("temperature") is not None else self.config.temperature,
-            "max_tokens": kwargs.get("max_tokens") if kwargs.get("max_tokens") is not None else self.config.max_tokens,
+            "temperature": kwargs.get("temperature")
+            if kwargs.get("temperature") is not None
+            else self.config.temperature,
+            "max_tokens": kwargs.get("max_tokens")
+            if kwargs.get("max_tokens") is not None
+            else self.config.max_tokens,
             "top_p": kwargs.get("top_p") if kwargs.get("top_p") is not None else self.config.top_p,
             "frequency_penalty": kwargs.get("frequency_penalty", self.config.frequency_penalty),
             "presence_penalty": kwargs.get("presence_penalty", self.config.presence_penalty),
@@ -263,8 +267,12 @@ class AnthropicLLM(BaseLLM):
         # Paramètres — `or` pour le fallback même si model=None est passé explicitement
         params = {
             "model": kwargs.get("model") or self.config.model,
-            "max_tokens": kwargs.get("max_tokens") if kwargs.get("max_tokens") is not None else self.config.max_tokens,
-            "temperature": kwargs.get("temperature") if kwargs.get("temperature") is not None else self.config.temperature,
+            "max_tokens": kwargs.get("max_tokens")
+            if kwargs.get("max_tokens") is not None
+            else self.config.max_tokens,
+            "temperature": kwargs.get("temperature")
+            if kwargs.get("temperature") is not None
+            else self.config.temperature,
             "top_p": kwargs.get("top_p") if kwargs.get("top_p") is not None else self.config.top_p,
         }
 
@@ -315,9 +323,15 @@ class OllamaLLM(BaseLLM):
             "model": kwargs.get("model") or self.config.model,
             "messages": messages_dict,
             "options": {
-                "temperature": kwargs.get("temperature") if kwargs.get("temperature") is not None else self.config.temperature,
-                "num_predict": kwargs.get("max_tokens") if kwargs.get("max_tokens") is not None else self.config.max_tokens,
-                "top_p": kwargs.get("top_p") if kwargs.get("top_p") is not None else self.config.top_p,
+                "temperature": kwargs.get("temperature")
+                if kwargs.get("temperature") is not None
+                else self.config.temperature,
+                "num_predict": kwargs.get("max_tokens")
+                if kwargs.get("max_tokens") is not None
+                else self.config.max_tokens,
+                "top_p": kwargs.get("top_p")
+                if kwargs.get("top_p") is not None
+                else self.config.top_p,
             },
         }
 
@@ -387,8 +401,16 @@ class HuggingFaceLLM(BaseLLM):
         """Génère une réponse via l'API Inference HuggingFace ou en local."""
         self._initialize_client()
 
-        max_new_tokens = kwargs.get("max_tokens") if kwargs.get("max_tokens") is not None else self.config.max_tokens
-        temperature = kwargs.get("temperature") if kwargs.get("temperature") is not None else self.config.temperature
+        max_new_tokens = (
+            kwargs.get("max_tokens")
+            if kwargs.get("max_tokens") is not None
+            else self.config.max_tokens
+        )
+        temperature = (
+            kwargs.get("temperature")
+            if kwargs.get("temperature") is not None
+            else self.config.temperature
+        )
 
         if getattr(self, "_use_inference_api", False):
             # -- API Inference (chat_completion) --
@@ -558,8 +580,12 @@ class MistralLLM(BaseLLM):
         # Préparation des paramètres — `or` pour le fallback même si model=None
         params = {
             "model": kwargs.get("model") or self.config.model,
-            "temperature": kwargs.get("temperature") if kwargs.get("temperature") is not None else self.config.temperature,
-            "max_tokens": kwargs.get("max_tokens") if kwargs.get("max_tokens") is not None else self.config.max_tokens,
+            "temperature": kwargs.get("temperature")
+            if kwargs.get("temperature") is not None
+            else self.config.temperature,
+            "max_tokens": kwargs.get("max_tokens")
+            if kwargs.get("max_tokens") is not None
+            else self.config.max_tokens,
             "top_p": kwargs.get("top_p") if kwargs.get("top_p") is not None else self.config.top_p,
         }
 

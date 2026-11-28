@@ -3,7 +3,6 @@ import os
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-import os
 
 from src.api.dependencies import get_pipeline, verify_api_key
 from src.api.routes import ingest, query
