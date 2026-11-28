@@ -10,13 +10,9 @@ def _validate_chunk_params(chunk_size: int, chunk_overlap: int) -> None:
                     une boucle infinie dans le sliding-window chunker (fix #10).
     """
     if chunk_size <= 0:
-        raise ValueError(
-            f"chunk_size doit être strictement positif, reçu : {chunk_size}"
-        )
+        raise ValueError(f"chunk_size doit être strictement positif, reçu : {chunk_size}")
     if chunk_overlap < 0:
-        raise ValueError(
-            f"chunk_overlap doit être >= 0, reçu : {chunk_overlap}"
-        )
+        raise ValueError(f"chunk_overlap doit être >= 0, reçu : {chunk_overlap}")
     if chunk_overlap >= chunk_size:
         raise ValueError(
             f"chunk_overlap ({chunk_overlap}) doit être strictement inférieur à "

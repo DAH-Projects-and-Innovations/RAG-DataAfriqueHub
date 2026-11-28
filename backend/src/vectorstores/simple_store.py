@@ -102,7 +102,7 @@ class FAISSVectorStore(IVectorStore):
         ids = _new_ids(len(chunks))
         self.index.add_with_ids(embeddings, ids)
 
-        for faiss_id, chunk in zip(ids, chunks):
+        for faiss_id, chunk in zip(ids, chunks, strict=True):
             self.chunks_map[int(faiss_id)] = chunk
 
         self._persist()
