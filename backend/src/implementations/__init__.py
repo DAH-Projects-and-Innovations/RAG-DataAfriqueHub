@@ -13,6 +13,7 @@ from src.retrieval.reranker import CohereReranker, CrossEncoderReranker, NoOpRer
 from src.retrieval.retrieval_strategy import RetrievalStrategy
 from src.vectorstores.chroma_store import ChromaVectorStore
 from src.vectorstores.pinecone_store import PineconeVectorStore
+from src.vectorstores.simple_store import FAISSVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ def register_all_components():
     f.register_component("embedders", "sentence_transformers", LocalSentenceEmbedder)
     f.register_component("embedders", "openai", OpenAIEmbedder)
     f.register_component("vector_stores", "chroma", ChromaVectorStore)
+    f.register_component("vector_stores", "faiss", FAISSVectorStore)
     f.register_component("vector_stores", "pinecone", PineconeVectorStore)
     f.register_component("retrievers", "vector_retriever", RetrievalStrategy)
     f.register_component("rerankers", "cross_encoder", CrossEncoderReranker)

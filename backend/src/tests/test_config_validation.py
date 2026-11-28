@@ -379,6 +379,74 @@ class TestSemanticChunker:
         assert len(chunks) >= 1
 
 
+# ─── Tests enregistrement FAISSVectorStore (issue #23) ───────────────────────
+
+
+class TestFAISSVectorStoreRegistration:
+    """Vérifie que FAISSVectorStore est enregistré et sélectionnable via YAML."""
+
+    def test_faiss_is_registered_in_factory(self):
+        from src.implementations import register_all_components
+        from src.vectorstores.simple_store import FAISSVectorStore
+
+        register_all_components()
+        registered = RAGPipelineFactory.list_components("vector_stores")["vector_stores"]
+        assert "faiss" in registered
+        assert RAGPipelineFactory._registry["vector_stores"]["faiss"] is FAISSVectorStore
+
+    def test_create_faiss_component_via_factory(self, tmp_path):
+        from src.implementations import register_all_components
+        from src.vectorstores.simple_store import FAISSVectorStore
+
+        register_all_components()
+        store = RAGPipelineFactory._create_component(
+            "vector_stores",
+            {
+                "name": "faiss",
+                "params": {
+                    "dimension": 8,
+                    "persist_directory": str(tmp_path),
+                    "collection_name": "test_faiss",
+                },
+            },
+        )
+        assert isinstance(store, FAISSVectorStore)
+        assert store.dimension == 8
+        assert store.get_collection_stats("test_faiss") == {"total_vectors": 0}
+
+    def test_load_yaml_with_faiss_vector_store(self):
+        yaml_content = """
+embedder:
+  name: sentence_transformers
+  params: {}
+vector_store:
+  name: faiss
+  params:
+    dimension: 1024
+    persist_directory: ./data/faiss_db
+    collection_name: documents
+retriever:
+  name: vector_retriever
+  params: {}
+llm:
+  name: mistral
+  params:
+    api_key: fake
+prompt_managers:
+  name: default
+  params: {}
+"""
+        f = tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False, encoding="utf-8")
+        f.write(yaml_content)
+        f.close()
+        try:
+            config = RAGPipelineFactory.load_config(f.name)
+            assert config["vector_store"]["name"] == "faiss"
+            assert config["vector_store"]["params"]["dimension"] == 1024
+        finally:
+            os.unlink(f.name)
+
+
 # ─── Lancement direct ─────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
