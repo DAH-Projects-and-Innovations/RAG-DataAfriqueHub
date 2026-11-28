@@ -447,6 +447,122 @@ prompt_managers:
             os.unlink(f.name)
 
 
+# ─── Tests contrat LSP IVectorStore.search() -> list[Document] (issue #27) ───
+
+
+class TestVectorStoreSearchContract:
+    """Vérifie que toutes les implémentations d'IVectorStore respectent list[Document]."""
+
+    def test_all_implementations_declare_list_document_return_type(self):
+        from typing import get_type_hints
+
+        from src.core.interfaces import IVectorStore
+        from src.core.models import Document
+        from src.vectorstores.chroma_store import ChromaVectorStore
+        from src.vectorstores.pinecone_store import PineconeVectorStore
+        from src.vectorstores.simple_store import FAISSVectorStore
+
+        for cls in (IVectorStore, ChromaVectorStore, PineconeVectorStore, FAISSVectorStore):
+            hints = get_type_hints(cls.search)
+            assert hints["return"] == list[Document], (
+                f"{cls.__name__}.search() doit retourner list[Document], reçu {hints['return']}"
+            )
+
+    def test_faiss_search_returns_documents_with_score_and_filters(self, tmp_path):
+        from src.core.models import Chunk, Document
+        from src.vectorstores.simple_store import FAISSVectorStore
+
+        store = FAISSVectorStore(
+            dimension=4, persist_directory=str(tmp_path), collection_name="lsp_test"
+        )
+        # Index vide → retourne []
+        assert store.search([1.0, 0.0, 0.0, 0.0], top_k=5) == []
+
+        chunks = [
+            Chunk(
+                content="Document sur le Sénégal",
+                metadata={"filename": "senegal.pdf"},
+                chunk_id="chunk-sn-1",
+                embedding=[1.0, 0.0, 0.0, 0.0],
+            ),
+            Chunk(
+                content="Document sur la Côte d'Ivoire",
+                metadata={"filename": "ci.pdf"},
+                chunk_id="chunk-ci-1",
+                embedding=[0.0, 1.0, 0.0, 0.0],
+            ),
+        ]
+        store.add_chunks(chunks)
+
+        results = store.search([1.0, 0.0, 0.0, 0.0], top_k=2)
+        assert len(results) == 2
+        assert all(isinstance(doc, Document) for doc in results)
+        assert results[0].doc_id == "chunk-sn-1"
+        assert results[0].content == "Document sur le Sénégal"
+        assert isinstance(results[0].score, float)
+        assert results[0].metadata["score"] == results[0].score
+
+        filtered = store.search([1.0, 0.0, 0.0, 0.0], top_k=5, filters={"filename": "ci.pdf"})
+        assert len(filtered) == 1
+        assert isinstance(filtered[0], Document)
+        assert filtered[0].doc_id == "chunk-ci-1"
+
+    def test_chroma_search_returns_documents_with_score(self):
+        from unittest.mock import MagicMock, patch
+
+        from src.core.models import Document
+        from src.vectorstores.chroma_store import ChromaVectorStore
+
+        with patch("src.vectorstores.chroma_store.chromadb") as mock_chroma:
+            mock_client = MagicMock()
+            mock_collection = MagicMock()
+            mock_chroma.PersistentClient.return_value = mock_client
+            mock_client.get_or_create_collection.return_value = mock_collection
+            mock_collection.query.return_value = {
+                "documents": [["Texte chroma"]],
+                "metadatas": [[{"filename": "a.pdf"}]],
+                "ids": [["chroma-1"]],
+                "distances": [[0.85]],
+            }
+
+            store = ChromaVectorStore()
+            results = store.search([0.1, 0.2], top_k=1)
+
+        assert len(results) == 1
+        assert isinstance(results[0], Document)
+        assert results[0].doc_id == "chroma-1"
+        assert results[0].score == pytest.approx(0.85)
+        assert results[0].metadata["score"] == pytest.approx(0.85)
+
+    def test_pinecone_search_returns_documents_with_score(self):
+        from unittest.mock import MagicMock
+
+        from src.core.models import Document
+        from src.vectorstores.pinecone_store import PineconeVectorStore
+
+        store = object.__new__(PineconeVectorStore)
+        store.namespace = ""
+        store.index = MagicMock()
+        store.index.query.return_value = {
+            "matches": [
+                {
+                    "id": "pine-1",
+                    "score": 0.92,
+                    "metadata": {"content": "Texte pinecone", "filename": "b.pdf"},
+                }
+            ]
+        }
+
+        results = store.search([0.1, 0.2], top_k=1)
+
+        assert len(results) == 1
+        assert isinstance(results[0], Document)
+        assert results[0].doc_id == "pine-1"
+        assert results[0].content == "Texte pinecone"
+        assert results[0].score == pytest.approx(0.92)
+        assert results[0].metadata["score"] == pytest.approx(0.92)
+
+
 # ─── Lancement direct ─────────────────────────────────────────────────────────
 
 if __name__ == "__main__":

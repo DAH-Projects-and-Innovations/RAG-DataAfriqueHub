@@ -175,11 +175,12 @@ class PineconeVectorStore(IVectorStore):
         for match in response.get("matches", []):
             meta = dict(match.get("metadata", {}))
             content = meta.pop("content", "")
-            meta["score"] = float(match.get("score", 0.0))
+            score = float(match.get("score", 0.0))
+            meta["score"] = score
             # fix #9: réutiliser l'ID stable de Pinecone pour que la déduplication
             # dans l'orchestrateur (seen_ids) fonctionne correctement.
             stable_id = match.get("id")
-            docs.append(Document(content=content, metadata=meta, doc_id=stable_id))
+            docs.append(Document(content=content, metadata=meta, doc_id=stable_id, score=score))
 
         return docs
 
