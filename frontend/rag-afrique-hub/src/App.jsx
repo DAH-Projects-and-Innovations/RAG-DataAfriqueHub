@@ -154,10 +154,17 @@ function App() {
   const stoppedRef = useRef(false);
   const textareaRef = useRef(null);
 
-  //  SAUVEGARDE AUTOMATIQUE
+  //  SAUVEGARDE AUTOMATIQUE — Fix issue #20
+  // On évite d'écrire dans localStorage à chaque caractère du streaming.
+  // On persiste uniquement quand le streaming est terminé (streamingId === null),
+  // avec un debounce de 500 ms pour absorber les mises à jour rapides restantes.
   useEffect(() => {
-    localStorage.setItem('chat_history', JSON.stringify(messages.slice(-50)));
-  }, [messages]);
+    if (streamingId !== null) return; // streaming en cours → on ne persiste pas
+    const timer = setTimeout(() => {
+      localStorage.setItem('chat_history', JSON.stringify(messages.slice(-50)));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [messages, streamingId]);
 
   useEffect(() => {
     localStorage.setItem('indexed_files', JSON.stringify(uploadedFiles));
