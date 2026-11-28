@@ -236,6 +236,74 @@ class TestIngestEndpoint:
             app.dependency_overrides.clear()
 
 
+# ─── Tests thread-safety de get_pipeline() (issue #24) ───────────────────────
+
+
+class TestGetPipelineThreadSafety:
+    """Vérifie que get_pipeline() sérialise le cold start face aux appels concurrents."""
+
+    def test_concurrent_cold_start_builds_pipeline_once(self):
+        import concurrent.futures
+        import threading
+        import time
+
+        from src.api.dependencies import get_pipeline
+
+        build_calls = 0
+        calls_lock = threading.Lock()
+        fake_pipeline = _make_mock_pipeline()
+
+        def slow_create(_config):
+            nonlocal build_calls
+            time.sleep(0.05)
+            with calls_lock:
+                build_calls += 1
+            return fake_pipeline
+
+        get_pipeline.cache_clear()
+        try:
+            with (
+                patch("src.api.dependencies.register_all_components") as mock_register,
+                patch("src.api.dependencies.RAGPipelineFactory.load_config", return_value={}),
+                patch(
+                    "src.api.dependencies.RAGPipelineFactory.create_from_config",
+                    side_effect=slow_create,
+                ),
+            ):
+                with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+                    futures = [executor.submit(get_pipeline) for _ in range(8)]
+                    results = [f.result() for f in futures]
+
+            assert build_calls == 1
+            assert mock_register.call_count == 1
+            assert all(p is fake_pipeline for p in results)
+        finally:
+            get_pipeline.cache_clear()
+
+    def test_failed_cold_start_releases_lock_and_allows_retry(self):
+        from src.api.dependencies import get_pipeline
+
+        fake_pipeline = _make_mock_pipeline()
+        get_pipeline.cache_clear()
+        try:
+            with (
+                patch("src.api.dependencies.register_all_components"),
+                patch("src.api.dependencies.RAGPipelineFactory.load_config", return_value={}),
+                patch(
+                    "src.api.dependencies.RAGPipelineFactory.create_from_config",
+                    side_effect=[RuntimeError("Transient init failure"), fake_pipeline],
+                ) as mock_create,
+            ):
+                with pytest.raises(RuntimeError, match="Transient init failure"):
+                    get_pipeline()
+
+                # Le verrou doit être relâché et le deuxième appel doit réussir
+                assert get_pipeline() is fake_pipeline
+                assert mock_create.call_count == 2
+        finally:
+            get_pipeline.cache_clear()
+
+
 # ─── Lancement direct ─────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
