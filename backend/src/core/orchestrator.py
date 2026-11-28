@@ -2,6 +2,13 @@ import logging
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+from .exceptions import (
+    EmbeddingError,
+    GenerationError,
+    RAGPipelineError,
+    RetrievalError,
+    VectorStoreError,
+)
 from .interfaces import (
     ILLM,
     IChunker,
@@ -118,15 +125,25 @@ class RAGPipeline:
         *,
         fallback: T | None = None,
         required: bool = False,
+        error_type: type[RAGPipelineError] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> T:
         """
         Exécute une étape du pipeline selon une politique d'erreur explicite.
+
+        - Étape optionnelle (required=False) : l'échec est journalisé, enregistré
+          dans metadata["warnings"] (dégradation visible par l'appelant) et
+          `fallback` est retourné.
+        - Étape requise (required=True) : l'échec est relancé, encapsulé dans
+          `error_type` si fourni.
 
         Args:
             step_name: Nom lisible de l'étape (utilisé dans les logs)
             fn: Callable sans argument exécutant l'étape
             fallback: Valeur retournée en cas d'échec lorsque required=False
             required: Si True, l'exception est relancée après logging
+            error_type: Exception métier utilisée pour encapsuler l'échec requis
+            metadata: Métadonnées de requête où consigner les étapes dégradées
 
         Returns:
             Résultat de `fn()` ou `fallback` si l'étape non-critique échoue.
@@ -136,7 +153,13 @@ class RAGPipeline:
         except Exception as exc:
             logger.error("Erreur lors de l'étape '%s': %s", step_name, exc)
             if required:
+                if error_type is not None and not isinstance(exc, RAGPipelineError):
+                    raise error_type(str(exc), step=step_name) from exc
                 raise
+            if metadata is not None:
+                metadata.setdefault("warnings", []).append(
+                    {"step": step_name, "error": str(exc), "degraded": True}
+                )
             return fallback  # type: ignore[return-value]
 
     def _rewrite_query(
@@ -160,6 +183,7 @@ class RAGPipeline:
             _execute,
             fallback=[query_text],
             required=False,
+            metadata=metadata,
         )
 
     def _retrieve_for_query(
@@ -168,12 +192,24 @@ class RAGPipeline:
         top_k: int,
         retriever_params: dict[str, Any],
     ) -> list[Document]:
-        """Encode une requête et récupère les documents correspondants."""
+        """
+        Encode une requête et récupère les documents correspondants.
+
+        Raises:
+            EmbeddingError: si l'embedding de la requête échoue
+            RetrievalError: si le retriever échoue
+        """
         query_obj = Query(text=query_text)
-        query_obj.embedding = self.embedder.embed_query(query_text)
         # Embedding et retrieval restent atomiques afin qu'un échec d'embedding
         # n'appelle pas le retriever avec un Query non embeddé (fix #13).
-        return self.retriever.retrieve(query_obj, top_k=top_k, **retriever_params)
+        try:
+            query_obj.embedding = self.embedder.embed_query(query_text)
+        except Exception as exc:
+            raise EmbeddingError(f"Embedding de la requête impossible: {exc}") from exc
+        try:
+            return self.retriever.retrieve(query_obj, top_k=top_k, **retriever_params)
+        except Exception as exc:
+            raise RetrievalError(f"Récupération des documents impossible: {exc}") from exc
 
     @staticmethod
     def _deduplicate_documents(documents: list[Document]) -> list[Document]:
@@ -199,16 +235,32 @@ class RAGPipeline:
         metadata: dict[str, Any],
         retriever_params: dict[str, Any],
     ) -> list[Document]:
-        """Étapes 2 & 3 : embedding, retrieval sur chaque variante et dédoublonnage."""
+        """
+        Étapes 2 & 3 : embedding, retrieval sur chaque variante et dédoublonnage.
+
+        Une variante en échec est ignorée (et consignée dans metadata["warnings"]),
+        mais si TOUTES les variantes échouent l'erreur est propagée plutôt que
+        de continuer avec un contexte vide.
+
+        Raises:
+            EmbeddingError | RetrievalError: si aucune variante n'a pu être traitée
+        """
         all_documents: list[Document] = []
+        failures: list[RAGPipelineError] = []
         for variant in queries:
-            docs = self._run_step(
-                f"retrieval[{variant}]",
-                lambda q=variant: self._retrieve_for_query(q, top_k, retriever_params),
-                fallback=[],
-                required=False,
-            )
-            all_documents.extend(docs)
+            try:
+                all_documents.extend(self._retrieve_for_query(variant, top_k, retriever_params))
+            except RAGPipelineError as exc:
+                logger.error(
+                    "Erreur lors du retrieval pour '%s': %s — variante ignorée", variant, exc
+                )
+                failures.append(exc)
+                metadata.setdefault("warnings", []).append(
+                    {"step": exc.step, "error": str(exc), "degraded": True}
+                )
+
+        if failures and len(failures) == len(queries):
+            raise failures[0]
 
         unique_docs = self._deduplicate_documents(all_documents)
         logger.info("%d documents uniques récupérés", len(unique_docs))
@@ -244,6 +296,7 @@ class RAGPipeline:
             _execute,
             fallback=documents,
             required=False,
+            metadata=metadata,
         )
 
     def _generate_answer(
@@ -253,15 +306,25 @@ class RAGPipeline:
         metadata: dict[str, Any],
         llm_params: dict[str, Any],
     ) -> str:
-        """Étape 5 : génération de la réponse à partir du contexte récupéré."""
-        try:
+        """
+        Étape 5 : génération de la réponse à partir du contexte récupéré.
+
+        Raises:
+            GenerationError: si le LLM échoue (jamais masqué dans le texte de la réponse)
+        """
+
+        def _execute() -> str:
             answer = self.llm.generate_with_context(query_text, documents, **llm_params)
             logger.info("Réponse générée avec succès")
             metadata["steps"].append({"step": "generation", "answer_length": len(answer)})
             return answer
-        except Exception as exc:
-            logger.error("Erreur lors de l'étape 'generation': %s", exc)
-            return f"Erreur lors de la génération de la réponse: {exc}"
+
+        return self._run_step(
+            "generation",
+            _execute,
+            required=True,
+            error_type=GenerationError,
+        )
 
     def _apply_citations(
         self,
@@ -365,7 +428,12 @@ class RAGPipeline:
         return answer + citations
 
     def get_stats(self) -> dict[str, Any]:
-        """Retourne les statistiques du pipeline"""
+        """
+        Retourne les statistiques du pipeline.
+
+        Raises:
+            RAGPipelineError: si les statistiques ne peuvent pas être collectées
+        """
         try:
             stats = {
                 "embedder": {
@@ -388,7 +456,9 @@ class RAGPipeline:
             return stats
         except Exception as e:
             logger.error(f"Erreur lors de la récupération des stats: {e}")
-            return {"error": str(e)}
+            raise RAGPipelineError(
+                f"Impossible de récupérer les statistiques du pipeline: {e}", step="stats"
+            ) from e
 
     def delete_document(self, filename: str) -> bool:
         """
@@ -398,7 +468,11 @@ class RAGPipeline:
             filename: Le nom d'origine du fichier à supprimer
 
         Returns:
-            True si la suppression a été tentée, False en cas d'erreur
+            True si la suppression a été effectuée
+
+        Raises:
+            VectorStoreError: si le vector store échoue (au lieu de retourner False,
+                ce qui était confondu avec « document introuvable »)
         """
         logger.info(f"Demande de suppression du document: {filename}")
         try:
@@ -411,4 +485,4 @@ class RAGPipeline:
             return True
         except Exception as e:
             logger.error(f"Erreur lors de la suppression de {filename} dans le pipeline: {e}")
-            return False
+            raise VectorStoreError(f"Suppression de '{filename}' impossible: {e}") from e

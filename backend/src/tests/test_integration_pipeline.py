@@ -258,6 +258,78 @@ class TestPipelineQuerySteps:
         assert "citations_added" not in metadata_off
 
 
+# ─── Tests exceptions métier au lieu de faux succès (issue #29) ──────────────
+
+
+class TestPipelineDomainErrors:
+    """Les échecs critiques lèvent des exceptions métier au lieu d'être masqués."""
+
+    def test_generation_failure_raises_generation_error(self):
+        import pytest
+
+        from src.core.exceptions import GenerationError
+
+        pipeline = _make_pipeline()
+        pipeline.llm.generate_with_context.side_effect = RuntimeError("LLM hors service")
+
+        with pytest.raises(GenerationError, match="LLM hors service") as exc_info:
+            pipeline.query("Question ?")
+        assert exc_info.value.step == "generation"
+        assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+    def test_embedding_failure_on_all_variants_raises_embedding_error(self):
+        import pytest
+
+        from src.core.exceptions import EmbeddingError
+
+        pipeline = _make_pipeline()
+        pipeline.embedder.embed_query.side_effect = RuntimeError("embedder down")
+
+        with pytest.raises(EmbeddingError):
+            pipeline.query("Question ?")
+        pipeline.retriever.retrieve.assert_not_called()
+
+    def test_retriever_failure_on_all_variants_raises_retrieval_error(self):
+        import pytest
+
+        from src.core.exceptions import RetrievalError
+
+        pipeline = _make_pipeline()
+        pipeline.retriever.retrieve.side_effect = RuntimeError("store down")
+
+        with pytest.raises(RetrievalError):
+            pipeline.query("Question ?")
+
+    def test_partial_variant_failure_is_reported_as_warning(self):
+        doc = Document(content="OK", metadata={}, doc_id="ok-1")
+        pipeline = _make_pipeline(retrieved_docs=[doc])
+        pipeline.query_rewriter = MagicMock()
+        pipeline.query_rewriter.rewrite.return_value = ["v1", "v2"]
+        pipeline.embedder.embed_query.side_effect = [RuntimeError("fail v1"), [0.1] * 10]
+
+        response = pipeline.query("Question ?")
+
+        assert response.sources == [doc]
+        warnings = response.metadata["warnings"]
+        assert len(warnings) == 1
+        assert warnings[0]["step"] == "embedding"
+        assert warnings[0]["degraded"] is True
+
+    def test_reranker_failure_is_reported_as_warning(self):
+        pipeline = _make_pipeline(llm_answer="Réponse.")
+        pipeline.reranker = MagicMock()
+        pipeline.reranker.rerank.side_effect = RuntimeError("Reranker cassé")
+
+        response = pipeline.query("Question ?")
+
+        assert response.answer == "Réponse."
+        assert response.metadata["warnings"][0]["step"] == "reranking"
+
+    def test_healthy_query_has_no_warnings(self):
+        response = _make_pipeline().query("Question ?")
+        assert "warnings" not in response.metadata
+
+
 # ─── Tests delete_document ────────────────────────────────────────────────────
 
 
@@ -270,18 +342,34 @@ class TestPipelineDeleteDocument:
         pipeline.vector_store.delete.assert_called_once_with(where={"filename": "rapport.pdf"})
         assert result is True
 
-    def test_delete_returns_false_on_error(self):
+    def test_delete_raises_vector_store_error_on_failure(self):
+        """Une erreur du store ne doit plus être confondue avec « document introuvable »."""
+        import pytest
+
+        from src.core.exceptions import VectorStoreError
+
         pipeline = _make_pipeline()
         pipeline.vector_store.delete = MagicMock(side_effect=RuntimeError("Erreur store"))
 
-        result = pipeline.delete_document("fichier.pdf")
-        assert result is False
+        with pytest.raises(VectorStoreError, match="fichier.pdf"):
+            pipeline.delete_document("fichier.pdf")
 
 
 # ─── Tests get_stats ──────────────────────────────────────────────────────────
 
 
 class TestPipelineGetStats:
+    def test_get_stats_raises_pipeline_error_instead_of_error_dict(self):
+        import pytest
+
+        from src.core.exceptions import RAGPipelineError
+
+        pipeline = _make_pipeline()
+        pipeline.embedder.get_dimension.side_effect = RuntimeError("modèle indisponible")
+
+        with pytest.raises(RAGPipelineError, match="statistiques"):
+            pipeline.get_stats()
+
     def test_get_stats_returns_dict(self):
         pipeline = _make_pipeline()
         stats = pipeline.get_stats()

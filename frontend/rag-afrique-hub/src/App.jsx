@@ -223,7 +223,9 @@ function App() {
         // Annulation volontaire — pas d'erreur à afficher
       } else {
         console.error(err);
-        setError("Erreur de connexion.");
+        // Le backend renvoie désormais un détail structuré (502/503) au lieu d'un faux succès
+        const apiMessage = err.response?.data?.detail?.message;
+        setError(apiMessage ? `Erreur du serveur : ${apiMessage}` : "Erreur de connexion.");
       }
       setIsTyping(false);
       setStreamingId(null);
