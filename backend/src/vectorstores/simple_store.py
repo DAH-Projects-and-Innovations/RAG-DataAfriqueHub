@@ -102,7 +102,7 @@ class FAISSVectorStore(IVectorStore):
         ids = _new_ids(len(chunks))
         self.index.add_with_ids(embeddings, ids)
 
-        for faiss_id, chunk in zip(ids, chunks):
+        for faiss_id, chunk in zip(ids, chunks, strict=True):
             self.chunks_map[int(faiss_id)] = chunk
 
         self._persist()
@@ -129,9 +129,7 @@ class FAISSVectorStore(IVectorStore):
                 continue  # -1 = aucun résultat FAISS
             chunk = self.chunks_map[idx]
             # Post-filtrage : on vérifie chaque condition du dict `filters`
-            if filters and not all(
-                chunk.metadata.get(k) == v for k, v in filters.items()
-            ):
+            if filters and not all(chunk.metadata.get(k) == v for k, v in filters.items()):
                 continue
             results.append(chunk)
             if len(results) >= top_k:
