@@ -127,7 +127,7 @@ cp .env.example .env
 
 ### Mode free
 
-**Coût :** 0 € — embedding local (SentenceTransformers `BAAI/bge-large-en-v1.5`), vector DB locale (ChromaDB), chunking par fenêtre glissante (`overlap_chunker`), reranker local Cross-Encoder (`ms-marco-MiniLM-L-6-v2`), LLM Gemini Flash via Google AI Studio (tier gratuit, sans carte bancaire).
+**Coût :** 0 € — embedding local (SentenceTransformers `BAAI/bge-large-en-v1.5`), vector DB locale (ChromaDB), chunking par fenêtre glissante boundary-aware (`overlap_chunker`), reranker local Cross-Encoder (`ms-marco-MiniLM-L-6-v2`), LLM Gemini Flash via Google AI Studio (tier gratuit, sans carte bancaire).
 
 **Clé requise :** `GOOGLE_API_KEY`
 
@@ -285,7 +285,7 @@ RAG-DataAfriqueHub/
 │       ├── loaders/
 │       │   └── text_loader.py      # UnifiedDocumentLoader (PDF, TXT, MD)
 │       ├── chunkers/
-│       │   ├── basic_chunker.py    # ConfigurableChunker (sliding window)
+│       │   ├── basic_chunker.py    # ConfigurableChunker (sliding window boundary-aware, fix #33)
 │       │   └── semantic_chunker.py # SemanticChunker (cosine breakpoints)
 │       ├── retrieval/
 │       │   ├── retrieval_strategy.py  # RetrievalStrategy (dense, bm25, hybrid)
@@ -301,7 +301,7 @@ RAG-DataAfriqueHub/
 │       └── tests/
 │           ├── test_integration_api.py       # 17 tests API (routes, auth, erreurs)
 │           ├── test_integration_pipeline.py  # 14 tests pipeline (ingest, query, dedup, delete)
-│           └── test_config_validation.py     # 33 tests config, enregistrement composants, stores, chunker
+│           └── test_config_validation.py     # 41 tests config, enregistrement composants, stores, chunkers (boundary-aware)
 │
 └── frontend/
     └── rag-afrique-hub/
@@ -483,10 +483,12 @@ vector_store:
     persist_directory: "./data/chroma_db"
 
 chunker:                          # Optionnel (défaut: overlap_chunker)
-  name: "semantic_chunker"        # "overlap_chunker" | "semantic_chunker"
+  name: "overlap_chunker"         # "overlap_chunker" | "semantic_chunker"
   params:
-    model_name: "BAAI/bge-large-en-v1.5"
-    breakpoint_threshold: 0.4
+    chunk_size: 500               # Taille cible d'un chunk en caractères
+    chunk_overlap: 50             # Chevauchement entre chunks consécutifs
+    boundary_aware: true          # true (défaut) : coupe à la frontière de mot/phrase
+                                  # false : coupe exactement à chunk_size (legacy)
 
 retriever:
   name: "vector_retriever"
