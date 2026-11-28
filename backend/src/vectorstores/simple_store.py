@@ -7,7 +7,7 @@ import faiss
 import numpy as np
 
 from src.core.interfaces import IVectorStore
-from src.core.models import Chunk
+from src.core.models import Chunk, Document
 
 logger = logging.getLogger(__name__)
 
@@ -181,8 +181,6 @@ class FAISSVectorStore(IVectorStore):
 
         Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
         """
-        from src.core.models import Document
-
         docs = [
             Document(
                 content=chunk.content,
