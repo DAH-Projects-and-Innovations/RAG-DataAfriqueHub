@@ -650,6 +650,163 @@ class TestVectorStoreSearchContract:
         assert results[0].metadata["score"] == pytest.approx(0.92)
 
 
+# ─── Tests ConfigurableChunker boundary-aware (fix #33) ──────────────────────
+
+
+class TestConfigurableChunkerBoundaryAware:
+    """Vérifie que ConfigurableChunker n'éclate plus les mots ni les phrases
+    quand boundary_aware=True (défaut, fix #33)."""
+
+    from src.chunkers.basic_chunker import ConfigurableChunker
+    from src.core.models import Document
+
+    def _make_doc(self, text: str) -> "Document":
+        from src.core.models import Document
+
+        return Document(content=text, doc_id="test-doc", metadata={})
+
+    def test_does_not_cut_mid_word(self):
+        """Les coupures de fin de chunk doivent tomber sur une frontière de mot.
+
+        Avec boundary_aware=True et overlap=0, chaque chunk se termine sur un
+        espace ou un caractère de ponctuation — jamais au milieu d'un mot.
+        """
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        # Texte sans ponctuation, overlap=0 pour des coupures nettes
+        text = " ".join(["motlong"] * 80)  # ~639 chars de mots identiques
+        chunker = ConfigurableChunker(chunk_size=100, chunk_overlap=0, boundary_aware=True)
+        chunks = chunker.chunk([self._make_doc(text)])
+
+        assert len(chunks) >= 2, "Il faut au moins 2 chunks pour vérifier la coupure"
+        for chunk in chunks[:-1]:  # tous sauf le dernier (peut être tronqué)
+            content = chunk.content
+            # Le DERNIER caractère du chunk doit être un séparateur (espace ou ponctuation)
+            # car le texte est composé uniquement de mots séparés par des espaces
+            assert content[-1].isspace() or content[-1] in ".!?\n", (
+                f"Chunk non-terminal se termine au milieu d'un mot.\n"
+                f"Dernier char : {content[-1]!r}\n"
+                f"Chunk : {content!r}"
+            )
+
+    def test_does_not_cut_mid_sentence(self):
+        """Les coupures doivent privilégier la fin d'une phrase (.!?\\n)."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        # Phrases courtes séparées par des points
+        text = "Voici une première phrase. Voici une deuxième phrase. Et une troisième."
+        chunker = ConfigurableChunker(chunk_size=40, chunk_overlap=0, boundary_aware=True)
+        chunks = chunker.chunk([self._make_doc(text)])
+
+        for chunk in chunks:
+            content = chunk.content.strip()
+            # Chaque chunk doit se terminer par un caractère de phrase ou être le dernier
+            if content != text.strip():
+                assert content[-1] in ".!?\n" or content[-1].isspace(), (
+                    f"Chunk ne se termine pas à une frontière de phrase : {content!r}"
+                )
+
+    def test_boundary_aware_false_cuts_exactly(self):
+        """boundary_aware=False doit couper exactement à chunk_size (comportement legacy)."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        text = "a" * 300  # pas d'espaces ni de ponctuation → boundary ne peut pas aider
+        chunker = ConfigurableChunker(chunk_size=100, chunk_overlap=0, boundary_aware=False)
+        chunks = chunker.chunk([self._make_doc(text)])
+
+        # Avec chunk_size=100, overlap=0 et 300 chars : 3 chunks de 100 chars
+        assert len(chunks) == 3
+        for chunk in chunks:
+            assert len(chunk.content) == 100
+
+    def test_all_text_covered_no_data_loss(self):
+        """Tout le texte original doit apparaître dans au moins un chunk (pas de perte)."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        text = (
+            "Le RAG (Retrieval-Augmented Generation) améliore les LLMs. "
+            "Il combine la recherche documentaire et la génération de texte. "
+            "Les résultats sont plus précis et vérifiables."
+        )
+        chunker = ConfigurableChunker(chunk_size=60, chunk_overlap=10, boundary_aware=True)
+        chunks = chunker.chunk([self._make_doc(text)])
+
+        # Vérifie que l'union ordonnée des chunks couvre le texte entier :
+        # on reconstruit le texte en déduisant l'overlap entre chunks consécutifs.
+        assert len(chunks) >= 1
+        reconstructed = chunks[0].content
+        for i in range(1, len(chunks)):
+            prev, curr = chunks[i - 1].content, chunks[i].content
+            # Trouver le préfixe du chunk courant qui est déjà dans le précédent
+            overlap_len = 0
+            for k in range(min(len(prev), len(curr)), 0, -1):
+                if prev.endswith(curr[:k]):
+                    overlap_len = k
+                    break
+            reconstructed += curr[overlap_len:]
+
+        # Le texte original doit être une sous-chaîne du texte reconstruit
+        # (tolérance : normalisation des espaces multiples)
+        import re
+
+        norm_original = re.sub(r"\s+", " ", text).strip()
+        norm_reconstructed = re.sub(r"\s+", " ", reconstructed).strip()
+        assert norm_original in norm_reconstructed, (
+            f"Le texte original n'est pas couvert par la reconstruction.\n"
+            f"Original    : {norm_original!r}\n"
+            f"Reconstruit : {norm_reconstructed!r}"
+        )
+
+    def test_overlap_produces_shared_content(self):
+        """Avec overlap > 0, des chunks consécutifs doivent partager du contenu."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        text = "mot " * 60  # 240 chars d'espace
+        chunker = ConfigurableChunker(chunk_size=50, chunk_overlap=20, boundary_aware=True)
+        chunks = chunker.chunk([self._make_doc(text)])
+
+        assert len(chunks) >= 2, "Il faut au moins 2 chunks pour vérifier l'overlap"
+        # Le début du chunk n+1 doit se trouver dans la fin du chunk n
+        for i in range(len(chunks) - 1):
+            tail = chunks[i].content[-30:].strip()
+            head = chunks[i + 1].content[:30].strip()
+            # Au moins un token commun entre la fin et le début des chunks adjacents
+            tail_words = set(tail.split())
+            head_words = set(head.split())
+            assert tail_words & head_words, (
+                f"Aucun mot commun entre chunk {i} et chunk {i + 1} malgré l'overlap"
+            )
+
+    def test_metadata_contains_boundary_aware_flag(self):
+        """Les métadonnées du chunk doivent exposer le flag boundary_aware."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        text = "Un texte quelconque pour tester les métadonnées du chunk."
+        for flag in (True, False):
+            chunker = ConfigurableChunker(chunk_size=200, chunk_overlap=0, boundary_aware=flag)
+            chunks = chunker.chunk([self._make_doc(text)])
+            assert len(chunks) >= 1
+            assert chunks[0].metadata["boundary_aware"] == flag
+
+    def test_empty_document_returns_no_chunks(self):
+        """Un document vide ne doit produire aucun chunk."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        chunker = ConfigurableChunker(chunk_size=100, chunk_overlap=10)
+        chunks = chunker.chunk([self._make_doc("")])
+        assert chunks == []
+
+    def test_short_text_returns_one_chunk(self):
+        """Un texte plus court que chunk_size doit produire exactement 1 chunk."""
+        from src.chunkers.basic_chunker import ConfigurableChunker
+
+        text = "Court."
+        chunker = ConfigurableChunker(chunk_size=200, chunk_overlap=10)
+        chunks = chunker.chunk([self._make_doc(text)])
+        assert len(chunks) == 1
+        assert chunks[0].content == text
+
+
 # ─── Lancement direct ─────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
