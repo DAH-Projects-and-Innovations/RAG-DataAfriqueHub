@@ -474,17 +474,19 @@ class TestFAISSVectorStoreRegistration:
         from src.implementations import register_all_components
         from src.vectorstores.simple_store import FAISSVectorStore
 
-        register_all_components()
-        registered = RAGPipelineFactory.list_components("vector_stores")["vector_stores"]
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
+        registered = factory.list_components("vector_stores")["vector_stores"]
         assert "faiss" in registered
-        assert RAGPipelineFactory._registry["vector_stores"]["faiss"] is FAISSVectorStore
+        assert registry.get("vector_stores", "faiss") is FAISSVectorStore
 
     def test_create_faiss_component_via_factory(self, tmp_path):
         from src.implementations import register_all_components
         from src.vectorstores.simple_store import FAISSVectorStore
 
-        register_all_components()
-        store = RAGPipelineFactory._create_component(
+        registry = register_all_components()
+        factory = RAGPipelineFactory(registry=registry)
+        store = factory._create_component(
             "vector_stores",
             {
                 "name": "faiss",

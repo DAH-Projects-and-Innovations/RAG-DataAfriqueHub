@@ -144,7 +144,7 @@ class RAGPipelineFactory:
                 )
                 retriever_config["params"]["documents"] = []
 
-        retriever = cls._create_component("retrievers", retriever_config)
+        retriever = self._create_component("retrievers", retriever_config)
 
         # 1. Créer le PromptManager d'abord
         prompt_manager = self._create_component("prompt_managers", config["prompt_managers"])
