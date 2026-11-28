@@ -31,7 +31,6 @@ function App() {
 
   // ÉTATS FICHIERS
   const [filesToUpload, setFilesToUpload] = useState([]);
-  //const [uploadedFiles, setUploadedFiles] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
 
   // CONFIGURATION RAG
@@ -83,33 +82,6 @@ function App() {
   const removeFileFromQueue = (index) => {
     setFilesToUpload(prev => prev.filter((_, i) => i !== index));
   };
-
-  /*const processIngestion = async () => {
-    if (filesToUpload.length === 0) return;
-    setIsUploading(true);
-    let successCount = 0;
-
-    try {
-      for (const file of filesToUpload) {
-        await apiService.uploadFile(file);
-        setUploadedFiles(prev => [...prev, { name: file.name, size: file.size }]);
-        successCount++;
-      }
-
-      Swal.fire({
-        title: 'Documents Indexés !',
-        text: `${successCount} fichiers ont été ajoutés à la base de connaissances.`,
-        icon: 'success',
-        confirmButtonColor: '#2563eb'
-      });
-      setFilesToUpload([]);
-    } catch (err) {
-      Swal.fire({ title: 'Erreur', text: "Impossible d'indexer les documents.", icon: 'error' });
-    } finally {
-      setIsUploading(false);
-    }
-  };*/
-
 
   const processIngestion = async () => {
     if (filesToUpload.length === 0) return;
@@ -443,9 +415,6 @@ function App() {
 
           {messages.map((m) => (
             <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-2`}>
-             {/* <div className={`max-w-[90%] md:max-w-2xl p-4 rounded-2xl shadow-sm text-sm leading-relaxed
-                ${m.role === 'user' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200'}`}>
-                {m.content}*/}
               <div className={`max-w-[90%] md:max-w-2xl p-4 rounded-2xl shadow-sm text-sm leading-relaxed
                 ${m.role === 'user' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200'}`}>
                 <div className="flex items-start gap-3">
