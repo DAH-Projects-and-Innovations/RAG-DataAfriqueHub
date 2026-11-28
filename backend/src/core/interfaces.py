@@ -139,6 +139,23 @@ class IVectorStore(ABC):
         """Retourne les statistiques d'une collection"""
         pass
 
+    def get_all_documents(self) -> list[Document]:
+        """
+        Retourne tous les documents stockés dans le vector store.
+
+        Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
+        Les implémentations qui ne supportent pas le fetch complet du corpus
+        (ex: Pinecone sans index de fetch) doivent lever NotImplementedError
+        avec un message explicite.
+
+        Returns:
+            Liste de tous les documents (content + metadata)
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} ne supporte pas get_all_documents(). "
+            "Le mode BM25/Hybrid nécessite un vector store local (Chroma, FAISS)."
+        )
+
 
 class IRetriever(ABC):
     """Interface pour la récupération de documents"""

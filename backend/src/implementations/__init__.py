@@ -13,33 +13,25 @@ from src.retrieval.reranker import CohereReranker, CrossEncoderReranker, NoOpRer
 from src.retrieval.retrieval_strategy import RetrievalStrategy
 from src.vectorstores.chroma_store import ChromaVectorStore
 from src.vectorstores.pinecone_store import PineconeVectorStore
+from src.vectorstores.simple_store import FAISSVectorStore
 
 logger = logging.getLogger(__name__)
 
 
-def register_all_components(registry: ComponentRegistry | None = None) -> ComponentRegistry:
-    """
-    Enregistre tous les composants RAG dans un ComponentRegistry.
-
-    Args:
-        registry: Registre existant à peupler. Si None, un nouveau
-            ComponentRegistry isolé est créé et retourné.
-
-    Returns:
-        Le ComponentRegistry peuplé avec tous les composants standards.
-    """
-    reg = registry if registry is not None else ComponentRegistry()
-    reg.register("loaders", "text_loader", UnifiedDocumentLoader)
-    reg.register("chunkers", "overlap_chunker", ConfigurableChunker)
-    reg.register("chunkers", "semantic_chunker", SemanticChunker)
-    reg.register("embedders", "sentence_transformers", LocalSentenceEmbedder)
-    reg.register("embedders", "openai", OpenAIEmbedder)
-    reg.register("vector_stores", "chroma", ChromaVectorStore)
-    reg.register("vector_stores", "pinecone", PineconeVectorStore)
-    reg.register("retrievers", "vector_retriever", RetrievalStrategy)
-    reg.register("rerankers", "cross_encoder", CrossEncoderReranker)
-    reg.register("rerankers", "noop", NoOpReranker)
-    reg.register("rerankers", "cohere", CohereReranker)
+def register_all_components():
+    f = RAGPipelineFactory
+    f.register_component("loaders", "text_loader", UnifiedDocumentLoader)
+    f.register_component("chunkers", "overlap_chunker", ConfigurableChunker)
+    f.register_component("chunkers", "semantic_chunker", SemanticChunker)
+    f.register_component("embedders", "sentence_transformers", LocalSentenceEmbedder)
+    f.register_component("embedders", "openai", OpenAIEmbedder)
+    f.register_component("vector_stores", "chroma", ChromaVectorStore)
+    f.register_component("vector_stores", "faiss", FAISSVectorStore)
+    f.register_component("vector_stores", "pinecone", PineconeVectorStore)
+    f.register_component("retrievers", "vector_retriever", RetrievalStrategy)
+    f.register_component("rerankers", "cross_encoder", CrossEncoderReranker)
+    f.register_component("rerankers", "noop", NoOpReranker)
+    f.register_component("rerankers", "cohere", CohereReranker)
 
     # LLMs
     reg.register("llms", "mistral", LLMAdapterFactory)

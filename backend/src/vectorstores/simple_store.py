@@ -7,7 +7,7 @@ import faiss
 import numpy as np
 
 from src.core.interfaces import IVectorStore
-from src.core.models import Chunk
+from src.core.models import Chunk, Document
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +174,23 @@ class FAISSVectorStore(IVectorStore):
             where,
             self.index.ntotal,
         )
+
+    def get_all_documents(self) -> list[Document]:
+        """
+        Retourne tous les documents stockés dans la chunks_map FAISS.
+
+        Utilisé pour alimenter le corpus BM25/Hybrid après ingestion.
+        """
+        docs = [
+            Document(
+                content=chunk.content,
+                metadata=getattr(chunk, "metadata", {}),
+                doc_id=getattr(chunk, "chunk_id", str(faiss_id)),
+            )
+            for faiss_id, chunk in self.chunks_map.items()
+        ]
+        logger.debug("get_all_documents(): %d documents récupérés depuis FAISS", len(docs))
+        return docs
 
     def delete_collection(self, collection_name: str) -> None:
         if os.path.exists(self.index_path):
