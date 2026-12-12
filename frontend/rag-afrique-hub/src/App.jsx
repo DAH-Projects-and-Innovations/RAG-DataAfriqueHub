@@ -3,7 +3,8 @@ import { Send, Square, Upload, Database, ChevronLeft, ChevronRight, X, FileText,
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import Swal from 'sweetalert2';
-import LogoAfriqueHub from './assets/logo-afrique-hub.jpeg';
+import LogoAfriqueHub from './assets/logo-afrique-hub.jpg';
+import SymbolAfriqueHub from './assets/symbol-afrique-hub.png';
 import { apiService } from './services/api';
 
 function safeParseArray(key) {
@@ -71,7 +72,7 @@ function App() {
     });
   }, []);
 
-  //LOGIQUE D'UPLOAD
+  // LOGIQUE D'UPLOAD
 
   const handleFileSelection = (event) => {
     const selectedFiles = Array.from(event.target.files);
@@ -107,14 +108,19 @@ function App() {
           title: 'Documents Indexés !',
           text: `${successCount} fichiers ont été ajoutés.`,
           icon: 'success',
-          confirmButtonColor: '#2563eb'
+          confirmButtonColor: '#136FEC'
         });
         setFilesToUpload([]);
       } else {
-        Swal.fire({ title: 'Échec', text: "Aucun fichier n'a pu être indexé.", icon: 'warning' });
+        Swal.fire({
+          title: 'Échec',
+          text: "Aucun fichier n'a pu être indexé.",
+          icon: 'warning',
+          confirmButtonColor: '#F76625'
+        });
       }
     } catch (err) {
-       console.error("Erreur globale ingestion:", err);
+      console.error("Erreur globale ingestion:", err);
     } finally {
       setIsUploading(false);
     }
@@ -126,7 +132,7 @@ function App() {
   const stoppedRef = useRef(false);
   const textareaRef = useRef(null);
 
-  //  SAUVEGARDE AUTOMATIQUE — Fix issue #20
+  // SAUVEGARDE AUTOMATIQUE — Fix issue #20
   // On évite d'écrire dans localStorage à chaque caractère du streaming.
   // On persiste uniquement quand le streaming est terminé (streamingId === null),
   // avec un debounce de 500 ms pour absorber les mises à jour rapides restantes.
@@ -198,7 +204,7 @@ function App() {
 
       setStreamingId(assistantId);
 
-        for (let i = 0; i < fullResponse.length; i++) {
+      for (let i = 0; i < fullResponse.length; i++) {
         // Fix issue #19: break out of the typing loop if the user clicked Stop
         if (stoppedRef.current) break;
 
@@ -238,26 +244,36 @@ function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  //  LOGIQUE DE SUPPRESSION
+  // LOGIQUE DE SUPPRESSION
   const handleDeleteFile = async (fileName) => {
     const result = await Swal.fire({
       title: 'Supprimer le document ?',
       text: `"${fileName}" sera retiré de la base de connaissances.`,
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#d33',
+      confirmButtonColor: '#F76625',
+      cancelButtonColor: '#136FEC',
       confirmButtonText: 'Supprimer',
       cancelButtonText: 'Annuler'
     });
 
     if (result.isConfirmed) {
       try {
-        // APPEL API (Important : voir section Backend plus bas)
         await apiService.deleteFile(fileName);
         setUploadedFiles(prev => prev.filter(f => f.name !== fileName));
-        Swal.fire('Supprimé !', 'Le fichier a été retiré.', 'success');
+        Swal.fire({
+          title: 'Supprimé !',
+          text: 'Le fichier a été retiré.',
+          icon: 'success',
+          confirmButtonColor: '#136FEC'
+        });
       } catch {
-        Swal.fire('Erreur', 'Impossible de supprimer le fichier côté serveur.', 'error');
+        Swal.fire({
+          title: 'Erreur',
+          text: 'Impossible de supprimer le fichier côté serveur.',
+          icon: 'error',
+          confirmButtonColor: '#F76625'
+        });
       }
     }
   };
@@ -268,88 +284,94 @@ function App() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 overflow-hidden relative font-sans">
-
-      {/* BOUTON TOGGLE SIDEBAR */}
-      <button
-        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-        className={`fixed top-3 z-50 p-2 bg-blue-600 text-white rounded-full shadow-xl transition-all duration-300 hover:bg-blue-700
-          ${isSidebarOpen ? 'left-72' : 'left-4'}`}
-      >
-        {isSidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
-      </button>
+    <div className="flex h-screen bg-white text-black overflow-hidden relative font-body">
 
       {/* OVERLAY MOBILE */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/30 z-30 lg:hidden backdrop-blur-sm"
+          className="fixed inset-0 bg-black/35 z-30 lg:hidden backdrop-blur-[2px]"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
 
-      {/* SIDEBAR */}
+      {/* SIDEBAR — Fond blanc pur conforme à la charte (Section 06.1) */}
       <aside className={`
-        fixed inset-y-0 left-0 z-40 w-80 bg-white border-r border-slate-200 p-6 transform transition-transform duration-300 ease-in-out
+        fixed inset-y-0 left-0 z-40 w-80 bg-white border-r border-black/10 flex flex-col transform transition-transform duration-300 ease-in-out
         ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
         lg:relative lg:translate-x-0 ${!isSidebarOpen && 'lg:hidden'}
       `}>
-        <div className="flex items-center gap-2 font-bold text-xl text-blue-600 mb-8">
-          <img src={LogoAfriqueHub} alt="Logo" className="w-10 h-10 object-contain" />
-          <span className="truncate">RAG Data Afrique Hub</span>
+        {/* EN-TÊTE LOGO — Largeur >= 160 px & zone de protection préservée (Sections 03 & 04) */}
+        <div className="px-6 pt-5 pb-4 border-b border-black/10 bg-white shrink-0">
+          <div className="w-[208px] aspect-[2/1] overflow-hidden mx-auto">
+            <img
+              src={LogoAfriqueHub}
+              alt="Data Afrique Hub"
+              className="w-full h-full object-cover object-center select-none"
+            />
+          </div>
         </div>
 
-        <div className="space-y-6 overflow-y-auto max-h-[calc(100vh-120px)] pr-2 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6 custom-scrollbar">
 
           {/* SECTION UPLOAD */}
           <div>
-            <h3 className="text-xs font-bold uppercase text-slate-400 mb-3 tracking-wider">Documents</h3>
-            <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-200 rounded-2xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all mb-4">
-              <Upload className="text-slate-400 mb-1" size={20} />
-              <span className="text-[11px] text-slate-500 font-medium">Glissez vos fichiers ici</span>
+            <h3 className="font-display text-xs font-bold uppercase text-black/60 mb-3 tracking-wider flex items-center gap-2">
+              <span className="text-dah-blue">01 /</span> Documents
+            </h3>
+            <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-black/15 rounded-2xl cursor-pointer hover:border-dah-blue hover:bg-dah-blue/5 transition-all mb-4 group">
+              <Upload className="text-dah-blue/70 group-hover:text-dah-blue mb-1.5 transition-colors" size={20} />
+              <span className="font-body text-xs text-black/65 font-medium">Glissez vos fichiers ici</span>
               <input type="file" className="hidden" multiple onChange={handleFileSelection} disabled={isUploading} />
             </label>
 
-            {/* File d'attente (Orange) */}
+            {/* File d'attente (Orange officiel DAH #F76625) */}
             {filesToUpload.length > 0 && (
               <div className="mb-4 animate-in slide-in-from-bottom-2">
-                <p className="text-[10px] font-bold text-orange-600 uppercase mb-2 flex justify-between">
-                  À envoyer <span>{filesToUpload.length}</span>
+                <p className="font-display text-[11px] font-bold text-dah-orange uppercase mb-2 flex items-center justify-between tracking-wide">
+                  À envoyer
+                  <span className="px-1.5 py-0.5 rounded-md bg-dah-orange/15 text-dah-orange">{filesToUpload.length}</span>
                 </p>
-                <div className="space-y-1 max-h-32 overflow-y-auto mb-2">
+                <div className="space-y-1.5 max-h-32 overflow-y-auto mb-2.5 pr-1 custom-scrollbar">
                   {filesToUpload.map((file, idx) => (
-                    <div key={idx} className="flex items-center gap-2 p-2 bg-orange-50 border border-orange-100 rounded-lg text-[11px]">
-                      <FileText size={14} className="text-orange-400" />
+                    <div key={idx} className="flex items-center gap-2 p-2 bg-dah-orange/8 border border-dah-orange/25 rounded-lg text-xs text-black">
+                      <FileText size={14} className="text-dah-orange shrink-0" />
                       <span className="truncate flex-1 font-medium">{file.name}</span>
-                      <X size={14} className="text-slate-400 hover:text-red-500 cursor-pointer" onClick={() => removeFileFromQueue(idx)} />
+                      <button
+                        type="button"
+                        onClick={() => removeFileFromQueue(idx)}
+                        className="text-black/40 hover:text-dah-orange transition-colors"
+                        aria-label={`Retirer ${file.name}`}
+                      >
+                        <X size={14} />
+                      </button>
                     </div>
                   ))}
                 </div>
                 <button
                   onClick={processIngestion}
                   disabled={isUploading}
-                  className="w-full py-2 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-blue-700 transition-all"
+                  className="w-full py-2.5 bg-dah-blue text-white rounded-xl font-display text-xs font-semibold flex items-center justify-center gap-2 hover:bg-dah-blue-deep transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  {isUploading ? "En cours..." : <><Play size={12}/> Indexer dans la base</>}
+                  {isUploading ? "Indexation en cours..." : <><Play size={12}/> Indexer dans la base</>}
                 </button>
               </div>
             )}
 
-
-            {/* Déjà Indexés (Gris) */}
+            {/* Déjà Indexés */}
             {uploadedFiles.length > 0 && (
-              <div className="pt-4 border-t border-slate-100">
-                <p className="text-[10px] font-bold text-slate-400 uppercase mb-2">Base de données</p>
-                <div className="space-y-1">
+              <div className="pt-4 border-t border-black/10">
+                <p className="font-display text-[11px] font-bold text-black/50 uppercase mb-2 tracking-wide">Base de données</p>
+                <div className="space-y-1.5">
                   {uploadedFiles.map((f, i) => (
-                    <div key={i} className="flex items-center gap-2 p-2 bg-slate-50 rounded-lg text-[10px] text-slate-500 italic">
-                      <Database size={12} className="text-blue-400 shrink-0"/>
+                    <div key={i} className="flex items-center gap-2 p-2 bg-black/[0.025] border border-black/10 rounded-lg text-xs text-black/80">
+                      <Database size={13} className="text-dah-blue shrink-0"/>
                       <span className="truncate flex-1">{f.name}</span>
 
-                      {/* BOUTON TOUJOURS VISIBLE */}
                       <button
                         onClick={() => handleDeleteFile(f.name)}
-                        className="p-1 text-slate-400 hover:text-red-500 transition-colors"
+                        className="p-1 text-black/40 hover:text-dah-orange transition-colors cursor-pointer"
                         title="Supprimer de l'index"
+                        aria-label={`Supprimer ${f.name}`}
                       >
                         <X size={14} />
                       </button>
@@ -361,10 +383,12 @@ function App() {
           </div>
 
           {/* CONFIGURATION */}
-          <div className="pt-4 border-t border-slate-100">
-            <h3 className="text-xs font-bold uppercase text-slate-400 mb-3 tracking-wider">Modèle IA</h3>
+          <div className="pt-4 border-t border-black/10">
+            <h3 className="font-display text-xs font-bold uppercase text-black/60 mb-3 tracking-wider flex items-center gap-2">
+              <span className="text-dah-orange">02 /</span> Modèle IA
+            </h3>
             <select
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full p-2.5 bg-white border border-black/15 rounded-xl font-body text-sm text-black focus:ring-2 focus:ring-dah-blue/25 focus:border-dah-blue outline-none transition-all"
               value={selectedModelId}
               onChange={(e) => setSelectedModelId(e.target.value)}
               disabled={availableModels.length === 0}
@@ -377,53 +401,132 @@ function App() {
               ))}
             </select>
 
-            <div className="mt-3 flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-              <input type="checkbox" id="rerank" checked={rerankEnabled} onChange={(e) => setRerankEnabled(e.target.checked)} className="accent-blue-600" />
-              <label htmlFor="rerank" className="text-sm font-medium text-slate-600 cursor-pointer">Re-ranking activé</label>
-            </div>
+            <label htmlFor="rerank" className="mt-3 flex items-center gap-2.5 p-2.5 bg-black/[0.025] rounded-xl border border-black/10 cursor-pointer hover:border-dah-blue/40 transition-colors">
+              <input
+                type="checkbox"
+                id="rerank"
+                checked={rerankEnabled}
+                onChange={(e) => setRerankEnabled(e.target.checked)}
+                className="accent-dah-blue w-4 h-4 cursor-pointer"
+              />
+              <span className="font-body text-sm font-medium text-black/80">Re-ranking activé</span>
+            </label>
+          </div>
+        </div>
+
+        {/* PIED DE SIDEBAR — Rappel identité */}
+        <div className="px-6 py-3 border-t border-black/10 bg-white flex items-center justify-between shrink-0">
+          <span className="font-display text-[11px] font-bold tracking-wider text-black/45 uppercase">Data Afrique Hub</span>
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            <span className="w-2 h-2 bg-dah-blue rounded-[2px]" />
+            <span className="w-2 h-2 bg-dah-orange rounded-[2px]" />
           </div>
         </div>
       </aside>
 
       {/* MAIN CONTENT */}
-      <main className="flex-1 flex flex-col min-w-0 bg-white lg:bg-slate-50 relative">
+      <main className="flex-1 flex flex-col min-w-0 bg-[#F5F8FD] relative">
+        {/* LISERÉ IDENTITÉ CHARTE */}
+        <div className="h-[3px] w-full flex shrink-0" aria-hidden="true">
+          <div className="flex-1 bg-dah-blue" />
+          <div className="w-28 bg-dah-orange" />
+        </div>
+
         {/* HEADER */}
-        <header className={`
-          h-16 bg-white border-b border-slate-200 flex items-center transition-all duration-300 shadow-sm
-          ${isSidebarOpen ? 'pl-16 lg:pl-8' : 'pl-16'}
-        `}>
-          <h1 className="font-semibold text-slate-700 truncate text-sm md:text-base">ASSISTANT POUR REPONDRE A VOS QUESTIONS</h1>
-          <button onClick={clearChat} className="ml-auto mr-4 text-xs text-slate-400 hover:text-red-500">
+        <header className="h-16 bg-white border-b border-black/10 px-4 lg:px-6 flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+            className="p-2 bg-dah-blue text-white rounded-xl hover:bg-dah-blue-deep transition-colors shrink-0 cursor-pointer"
+            aria-label={isSidebarOpen ? "Fermer le panneau latéral" : "Ouvrir le panneau latéral"}
+            title={isSidebarOpen ? "Fermer le panneau" : "Ouvrir le panneau"}
+          >
+            {isSidebarOpen ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+          </button>
+
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="font-display font-semibold text-black truncate text-sm md:text-base">
+              Assistant pour répondre à vos questions
+            </h1>
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-dah-blue/10 text-dah-blue font-display text-[11px] font-bold tracking-wide shrink-0">
+              RAG
+            </span>
+          </div>
+
+          <button
+            onClick={clearChat}
+            className="ml-auto font-body text-xs font-medium text-black/55 hover:text-dah-orange transition-colors shrink-0 cursor-pointer"
+          >
             Effacer la discussion
           </button>
         </header>
 
         {/* ERREUR */}
         {error && (
-          <div className="mx-4 mt-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center justify-between text-xs animate-bounce">
+          <div className="mx-4 mt-4 p-3 bg-dah-orange/10 border border-dah-orange/30 text-dah-orange-deep rounded-xl flex items-center justify-between text-xs font-body">
             <span>{error}</span>
-            <X size={14} className="cursor-pointer" onClick={() => setError(null)} />
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="p-0.5 hover:text-black transition-colors cursor-pointer"
+              aria-label="Fermer l'alerte"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
         {/* ZONE DE CHAT */}
         <section className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 custom-scrollbar">
           {messages.length === 0 && (
-            <div className="h-full flex flex-col items-center justify-center text-center opacity-30">
-              <Database size={60} className="mb-4 text-blue-600" />
-              <p className="text-lg font-medium">Posez une question sur vos documents</p>
+            <div className="h-full flex items-center justify-center">
+              <div className="bg-white border border-black/10 rounded-2xl p-8 md:p-10 max-w-xl w-full text-center">
+                <div className="w-[220px] aspect-[2/1] overflow-hidden mx-auto mb-5">
+                  <img
+                    src={LogoAfriqueHub}
+                    alt="Data Afrique Hub"
+                    className="w-full h-full object-cover object-center select-none"
+                  />
+                </div>
+                <div className="w-12 h-0.5 bg-dah-orange mx-auto mb-5" aria-hidden="true" />
+                <h2 className="dah-h3 font-semibold text-black mb-2">
+                  Posez une question sur vos documents
+                </h2>
+                <p className="dah-body text-black/65 max-w-md mx-auto mb-6">
+                  Importez vos documents dans le panneau latéral et interrogez votre base de connaissances en langage naturel.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-dah-blue/10 text-dah-blue border border-dah-blue/20 dah-caption font-medium">
+                    <span className="w-1.5 h-1.5 bg-dah-blue rounded-[1px]" />
+                    Indexation documentaire
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-dah-orange/10 text-dah-orange border border-dah-orange/20 dah-caption font-medium">
+                    <span className="w-1.5 h-1.5 bg-dah-orange rounded-[1px]" />
+                    Re-ranking sémantique
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/[0.04] text-black/75 border border-black/10 dah-caption font-medium">
+                    <span className="w-1.5 h-1.5 bg-black rounded-[1px]" />
+                    Réponses sourcées
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
           {messages.map((m) => (
             <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-2`}>
-              <div className={`max-w-[90%] md:max-w-2xl p-4 rounded-2xl shadow-sm text-sm leading-relaxed
-                ${m.role === 'user' ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200'}`}>
+              <div className={`max-w-[90%] md:max-w-2xl p-4 md:p-5 rounded-2xl text-sm leading-relaxed
+                ${m.role === 'user'
+                  ? 'dah-blue-gradient text-white rounded-tr-sm shadow-sm'
+                  : 'bg-white border border-black/10 text-black rounded-tl-sm shadow-xs'}`}>
                 <div className="flex items-start gap-3">
-                  {/* Icône IA */}
+                  {/* Symbole seul pour les formats réduits (Charte Section 04) */}
                   {m.role === 'assistant' && (
-                    <div className="mt-1 p-1 rounded-full bg-slate-100 shrink-0">
-                      <Database size={16} className="text-blue-600" />
+                    <div className="mt-0.5 w-7 h-7 rounded-lg bg-white border border-black/10 flex items-center justify-center shrink-0 p-1">
+                      <img
+                        src={SymbolAfriqueHub}
+                        alt="Data Afrique Hub"
+                        className="w-full h-full object-contain select-none"
+                      />
                     </div>
                   )}
 
@@ -437,11 +540,11 @@ function App() {
                         </div>
                         {/* Curseur streaming */}
                         {m.id === streamingId && (
-                          <span className="inline-block w-2 h-4 ml-1 bg-blue-400 animate-pulse align-middle" />
+                          <span className="inline-block w-2 h-4 ml-1 bg-dah-blue animate-pulse align-middle" />
                         )}
                       </>
                     ) : (
-                      <div className="whitespace-pre-wrap">{m.content}</div>
+                      <div className="whitespace-pre-wrap font-body text-[15px] leading-relaxed">{m.content}</div>
                     )}
                   </div>
 
@@ -449,11 +552,12 @@ function App() {
                   {m.role === 'assistant' && m.id !== streamingId && m.content && (
                     <button
                       onClick={() => handleCopy(m.id, m.content)}
-                      className="shrink-0 mt-1 p-1 rounded text-slate-300 hover:text-slate-500 transition-colors"
+                      className="shrink-0 mt-1 p-1.5 rounded-lg text-black/35 hover:text-dah-blue hover:bg-dah-blue/8 transition-colors cursor-pointer"
                       title="Copier la réponse"
+                      aria-label="Copier la réponse"
                     >
                       {copiedId === m.id
-                        ? <Check size={14} className="text-green-500" />
+                        ? <Check size={14} className="text-dah-blue" />
                         : <Copy size={14} />}
                     </button>
                   )}
@@ -461,17 +565,17 @@ function App() {
 
                 {/* Sources avec score et pagination */}
                 {m.sources && m.sources.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-100">
+                  <div className="mt-3 pt-3 border-t border-black/10">
                     <div className="flex flex-wrap gap-1.5">
                       {(expandedSources.has(m.id) ? m.sources : m.sources.slice(0, 3)).map((source, idx) => {
                         const score = source.metadata?.score ?? source.score;
                         const pct = score != null ? Math.round(score * 100) : null;
                         return (
-                          <div key={idx} className="flex items-center gap-1 bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full text-[9px] font-bold">
-                            <FileText size={9} />
+                          <div key={idx} className="flex items-center gap-1.5 bg-dah-blue/10 text-dah-blue border border-dah-blue/20 px-2.5 py-0.5 rounded-full font-body text-[11px] font-medium">
+                            <FileText size={10} className="shrink-0" />
                             <span>{source.metadata?.filename || source.metadata?.source || "Source"}</span>
                             {pct != null && (
-                              <span className="text-blue-400 font-normal">{pct}%</span>
+                              <span className="text-dah-orange font-semibold">{pct}%</span>
                             )}
                           </div>
                         );
@@ -480,7 +584,7 @@ function App() {
                     {m.sources.length > 3 && (
                       <button
                         onClick={() => toggleSources(m.id)}
-                        className="mt-1.5 text-[9px] text-blue-500 hover:text-blue-700 font-medium"
+                        className="mt-2 font-body text-xs text-dah-blue hover:text-dah-orange font-medium transition-colors cursor-pointer"
                       >
                         {expandedSources.has(m.id)
                           ? "Voir moins"
@@ -495,8 +599,12 @@ function App() {
           ))}
           {isTyping && (
             <div className="flex justify-start">
-              <div className="bg-white border border-slate-200 p-4 rounded-2xl flex gap-2 items-center text-slate-400 text-xs">
-                <span className="flex gap-1"><span className="w-1 h-1 bg-slate-400 rounded-full animate-bounce"></span><span className="w-1 h-1 bg-slate-400 rounded-full animate-bounce [animation-delay:0.2s]"></span><span className="w-1 h-1 bg-slate-400 rounded-full animate-bounce [animation-delay:0.4s]"></span></span>
+              <div className="bg-white border border-black/10 px-4 py-3 rounded-2xl flex gap-2.5 items-center text-black/60 font-body text-xs">
+                <span className="flex gap-1">
+                  <span className="w-1.5 h-1.5 bg-dah-blue rounded-[2px] animate-bounce"></span>
+                  <span className="w-1.5 h-1.5 bg-dah-orange rounded-[2px] animate-bounce [animation-delay:0.2s]"></span>
+                  <span className="w-1.5 h-1.5 bg-dah-blue rounded-[2px] animate-bounce [animation-delay:0.4s]"></span>
+                </span>
                 Analyse en cours...
               </div>
             </div>
@@ -505,11 +613,11 @@ function App() {
         </section>
 
         {/* FOOTER / INPUT */}
-        <footer className="p-4 bg-white border-t border-slate-200">
-          <div className="max-w-4xl mx-auto flex gap-2 items-center bg-slate-100 p-2 rounded-2xl border border-slate-200 focus-within:ring-2 focus-within:ring-blue-400 transition-all">
+        <footer className="p-4 bg-white border-t border-black/10 shrink-0">
+          <div className="max-w-4xl mx-auto flex gap-2 items-end bg-black/[0.03] p-2 rounded-2xl border border-black/15 focus-within:bg-white focus-within:border-dah-blue focus-within:ring-2 focus-within:ring-dah-blue/20 transition-all">
             <textarea
               ref={textareaRef}
-              className="flex-1 p-2 bg-transparent outline-none text-sm resize-none max-h-32"
+              className="flex-1 p-2 bg-transparent outline-none font-body text-[15px] text-black placeholder:text-black/40 resize-none max-h-32"
               placeholder="Écrivez votre message..."
               rows="1"
               value={input}
@@ -519,7 +627,7 @@ function App() {
                 e.target.style.height = `${e.target.scrollHeight}px`;
               }}
               onKeyDown={(e) => {
-                if(e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   handleSendMessage();
                 }
@@ -528,8 +636,9 @@ function App() {
             {isTyping ? (
               <button
                 onClick={handleStop}
-                className="p-3 bg-red-500 text-white rounded-xl hover:bg-red-600 active:scale-95 transition-all"
+                className="p-3 bg-dah-orange text-white rounded-xl hover:bg-dah-orange-deep active:scale-95 transition-all cursor-pointer"
                 title="Arrêter la génération"
+                aria-label="Arrêter la génération"
               >
                 <Square size={18} />
               </button>
@@ -537,7 +646,9 @@ function App() {
               <button
                 onClick={handleSendMessage}
                 disabled={!input.trim()}
-                className="p-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 active:scale-95 transition-all disabled:opacity-50"
+                className="p-3 bg-dah-blue text-white rounded-xl hover:bg-dah-blue-deep active:scale-95 transition-all disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                title="Envoyer"
+                aria-label="Envoyer"
               >
                 <Send size={18} />
               </button>
